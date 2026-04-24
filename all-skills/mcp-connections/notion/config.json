@@ -1,0 +1,12 @@
+{
+  "_setup": "1. Go to notion.so/my-integrations and create new integration. 2. Copy the Internal Integration Secret (starts with ntn_). 3. In Notion, open each page/database you want Claude to access, click '...' menu > Connections > Add your integration. Without step 3, Claude can't see anything.",
+  "mcpServers": {
+    "notion": {
+      "command": "npx",
+      "args": ["-y", "@anthropic/mcp-notion"],
+      "env": {
+        "NOTION_API_KEY": "YOUR_NOTION_INTEGRATION_SECRET"
+      }
+    }
+  }
+}

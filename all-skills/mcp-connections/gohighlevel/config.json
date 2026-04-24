@@ -1,0 +1,20 @@
+{
+  "_name": "GoHighLevel",
+  "_setup": "1. Log in to your GoHighLevel account 2. Go to Settings → Business Profile (or Company settings) 3. Scroll to API Key and click Generate (or copy existing) 4. For Agency plans: Sub-Accounts → select account → Settings → API Key",
+  "_examples": [
+    "List recent contacts in GoHighLevel",
+    "Find all leads tagged 'hot lead'",
+    "Create a new contact for a discovery call signup",
+    "Show me open opportunities worth over $5,000"
+  ],
+  "mcpServers": {
+    "gohighlevel": {
+      "command": "npx",
+      "args": ["-y", "ghl-mcp-server"],
+      "env": {
+        "GHL_API_KEY": "YOUR_GOHIGHLEVEL_API_KEY",
+        "GHL_BASE_URL": "https://services.leadconnectorhq.com"
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "_name": "Apify",
+  "_setup": "1. Go to console.apify.com and create a free account 2. Click your profile icon → Settings 3. Scroll to API Token and copy it 4. Free plan gives $5/month of credits",
+  "_examples": [
+    "Scrape the last 50 posts from this Instagram account",
+    "Search for a TikTok scraper on Apify",
+    "Pull all Google reviews for this business",
+    "Extract product listings from this URL"
+  ],
+  "mcpServers": {
+    "apify": {
+      "command": "npx",
+      "args": ["-y", "@apify/actors-mcp-server"],
+      "env": {
+        "APIFY_TOKEN": "YOUR_APIFY_TOKEN"
+      }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "_setup": "Get your API key at airtable.com/create/tokens. Create token with scopes: data.records:read, data.records:write, schema.bases:read. Give access to the specific bases you want Claude to see.",
+  "mcpServers": {
+    "airtable": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-airtable"],
+      "env": {
+        "AIRTABLE_API_KEY": "YOUR_AIRTABLE_PERSONAL_ACCESS_TOKEN"
+      }
+    }
+  }
+}

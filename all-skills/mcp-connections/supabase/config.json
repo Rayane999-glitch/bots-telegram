@@ -1,0 +1,23 @@
+{
+  "_name": "Supabase",
+  "_setup": "1. Go to supabase.com/dashboard and open your project 2. Click Settings → API 3. Copy your Project URL (https://your-project-id.supabase.co) 4. Copy your service_role key (NOT the anon key) 5. Paste both values below",
+  "_examples": [
+    "List all tables in my database",
+    "Show me customers who signed up this week",
+    "Add a new column to the orders table",
+    "Run a migration to create a leads table"
+  ],
+  "mcpServers": {
+    "supabase": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@supabase/mcp-server-supabase@latest",
+        "--url",
+        "YOUR_SUPABASE_PROJECT_URL",
+        "--service-role-key",
+        "YOUR_SUPABASE_SERVICE_ROLE_KEY"
+      ]
+    }
+  }
+}

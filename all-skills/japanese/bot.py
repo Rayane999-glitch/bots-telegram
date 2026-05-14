@@ -762,24 +762,54 @@ async def cmd_aide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/connu — marquer mots du jour comme acquis\n"
         "/stop — annuler quiz/action en cours\n"
         "/photo — envoie une photo AVEC /photo en légende pour la mettre au pool de récompenses\n\n"
-        "🎁 Récompense quotidienne : leçon + quiz → photo surprise"
+        "🎁 Récompense quotidienne : leçon + quiz → photo surprise\n"
+        "📷 Tu peux aussi forward des photos dans un channel Telegram où Sensei est admin — capture auto"
     )
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or not update.message.photo:
+    msg = update.effective_message
+    if not msg or not msg.photo:
         return
-    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+
+    is_channel_post = update.channel_post is not None
+
+    # ── Channel "Sensei Rewards" : capture auto ──
+    if is_channel_post:
+        env_channel = os.getenv("REWARDS_CHANNEL_ID")
+        p = load_progress()
+        configured = env_channel or p.get("rewards_channel_id")
+
+        if not configured:
+            # First channel the bot is admin in → auto-register
+            p["rewards_channel_id"] = str(msg.chat.id)
+            configured = str(msg.chat.id)
+            print(f"📌 Channel récompenses auto-détecté : {msg.chat.id} ({msg.chat.title!r})")
+
+        if str(msg.chat.id) != str(configured):
+            print(f"Photo ignorée (channel {msg.chat.id} ≠ rewards {configured})")
+            return
+
+        file_id = msg.photo[-1].file_id
+        photos  = p.setdefault("reward_photos", [])
+        if file_id not in photos:
+            photos.append(file_id)
+            save_progress(p)
+            print(f"🎁 Photo capturée depuis le channel : pool={len(photos)}")
         return
-    caption = (update.message.caption or "").lower()
-    if "/photo" not in caption and "/recompense" not in caption and "/récompense" not in caption:
+
+    # ── DM direct au bot avec /photo en caption ──
+    if str(msg.chat.id) != str(TELEGRAM_CHAT_ID):
         return
-    file_id = update.message.photo[-1].file_id
+    caption = (msg.caption or "").lower()
+    if not any(tag in caption for tag in ["/photo", "/recompense", "/récompense"]):
+        return
+    file_id = msg.photo[-1].file_id
     p       = load_progress()
     photos  = p.setdefault("reward_photos", [])
     if file_id not in photos:
         photos.append(file_id)
     save_progress(p)
-    await safe_send(update.message, f"🎁 Photo ajoutée ! Pool : {len(photos)} photos")
+    await safe_send(msg, f"🎁 Photo ajoutée ! Pool : {len(photos)} photos")
 
 # ── Message handler ───────────────────────────────────────────────────────────────
 

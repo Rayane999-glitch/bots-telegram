@@ -125,11 +125,37 @@ def fetch_messages(token: str, channel_id: str, days: int):
     # Sanity-check the channel exists and what it is
     status, info = channel_info(token, channel_id)
     if status == 404:
-        print("❌ Channel introuvable (404). Vérifie l'ID :")
-        print("   • Dans Discord, clic-droit DIRECTEMENT sur le nom du channel (sidebar)")
-        print("   • Pas un message, pas une catégorie, pas un serveur")
-        print("   • Doit faire ~19 chiffres et finir par un chiffre")
-        print(f"   • Ce que tu m'as donné : {channel_id}")
+        # Peut-être un ID de serveur (guild) au lieu d'un channel ?
+        print(f"❌ Channel introuvable (404) pour {channel_id}.")
+        print("   Je vérifie si ce serait un ID de SERVEUR par erreur…")
+        g_status, g_data = http_get(f"https://discord.com/api/v10/guilds/{channel_id}/channels", token)
+        if g_status == 200 and isinstance(g_data, list):
+            print(f"   ✅ C'était un ID de SERVEUR. Voici ses channels (choisis-en un et relance) :\n")
+            # Group by category for readability
+            categories = {None: []}
+            for c in g_data:
+                ct = c.get("type")
+                if ct == 4:  # CATEGORY
+                    categories[c["id"]] = []
+            for c in g_data:
+                ct = c.get("type")
+                if ct == 4:
+                    continue
+                parent = c.get("parent_id")
+                categories.setdefault(parent, []).append(c)
+            cat_names = {c["id"]: c["name"] for c in g_data if c.get("type") == 4}
+            # Print orphan first
+            for c in categories.get(None, []):
+                tlabel = CHANNEL_TYPES.get(c.get("type"), str(c.get("type")))
+                print(f"   {c['id']}  [{tlabel:8}]  #{c.get('name','?')}")
+            for cat_id, name in cat_names.items():
+                print(f"\n   ── {name} ──")
+                for c in categories.get(cat_id, []):
+                    tlabel = CHANNEL_TYPES.get(c.get("type"), str(c.get("type")))
+                    print(f"   {c['id']}  [{tlabel:8}]  #{c.get('name','?')}")
+            sys.exit(0)
+        print("   Ce n'est pas un ID de serveur non plus.")
+        print("   → Dans Discord, clic-droit sur le NOM du channel (sidebar gauche) → Copy Channel ID")
         sys.exit(1)
     if status == 403:
         print(f"❌ Tu n'as pas la permission de voir ce channel ({channel_id}).")

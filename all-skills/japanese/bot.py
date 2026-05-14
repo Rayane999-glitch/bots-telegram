@@ -477,6 +477,7 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple:
 
 _REDDIT_UA = "Sensei-Bot/1.0 (Telegram learning bot)"
 _IMG_EXTS  = (".jpg", ".jpeg", ".png", ".webp", ".gif")
+_REWARD_LOCK = asyncio.Lock()  # sérialise les rewards pour éviter race conditions
 
 # Cache pour le token OAuth Reddit
 _reddit_token_cache = {"token": None, "expires_at": 0.0}
@@ -640,7 +641,8 @@ async def _rule34_fetch_top(tag_combo: str, limit: int = 100) -> list:
         return []
 
     safe_combo = tag_combo.replace(" ", "_")
-    tags = f"{safe_combo}+sort:score:desc"
+    # score:>=50 filtre direct côté rule34 = posts ≥50 upvotes seulement (qualité)
+    tags = f"{safe_combo}+score:>=50+sort:score:desc"
     url = (
         f"https://api.rule34.xxx/index.php?page=dapi&s=post&q=index"
         f"&limit={limit}&tags={tags}&json=1"
@@ -792,46 +794,50 @@ async def _send_pool_reward(bot, chat_id: int, p: dict) -> bool:
         return False
 
 async def maybe_send_reward(bot, chat_id: int, force: bool = False) -> bool:
-    p = load_progress()
-    today = str(date.today())
-    if not force:
-        if p.get("last_reward_date") == today:
-            return False
-        if not p.get("today_lesson_done"):
-            return False
+    # Lock pour éviter qu'un user qui spam /recompense déclenche des rewards en parallèle
+    # (race condition : recent_rule34_ids est lu/écrit non-atomiquement, repeat possible)
+    async with _REWARD_LOCK:
+        p = load_progress()
+        today = str(date.today())
+        if not force:
+            if p.get("last_reward_date") == today:
+                return False
+            if not p.get("today_lesson_done"):
+                return False
 
-    # Sources disponibles selon env vars
-    have_reddit = bool(os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT"))
-    have_rule34 = bool(os.getenv("RULE34_TAGS", "").strip())
-    print(f"[reward] sources: reddit={have_reddit} rule34={have_rule34}")
+        have_reddit = bool(os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT"))
+        have_rule34 = bool(os.getenv("RULE34_TAGS", "").strip())
+        print(f"[reward] sources: reddit={have_reddit} rule34={have_rule34}")
 
-    sources = []
-    if have_reddit:
-        sources.append("reddit")
-    if have_rule34:
-        sources.append("rule34")
-    random.shuffle(sources)
-    print(f"[reward] try order: {sources}")
+        sources = []
+        if have_reddit:
+            sources.append("reddit")
+        if have_rule34:
+            sources.append("rule34")
+        random.shuffle(sources)
+        print(f"[reward] try order: {sources}")
 
-    sent = False
-    for src in sources:
-        print(f"[reward] trying {src}…")
-        if src == "reddit":
-            sent = await _send_reddit_reward(bot, chat_id, p)
-        elif src == "rule34":
-            sent = await _send_rule34_reward(bot, chat_id, p)
-        print(f"[reward] {src} sent={sent}")
+        sent = False
+        for src in sources:
+            print(f"[reward] trying {src}…")
+            if src == "reddit":
+                sent = await _send_reddit_reward(bot, chat_id, p)
+            elif src == "rule34":
+                sent = await _send_rule34_reward(bot, chat_id, p)
+            print(f"[reward] {src} sent={sent}")
+            if sent:
+                break
+
+        if not sent:
+            sent = await _send_pool_reward(bot, chat_id, p)
+
         if sent:
-            break
-
-    # Dernier recours : pool perso /photo + /import
-    if not sent:
-        sent = await _send_pool_reward(bot, chat_id, p)
-
-    if sent:
-        p["last_reward_date"] = today
-        save_progress(p)
-    return sent
+            # En mode 'force' (/recompense test), on ne consomme PAS le token quotidien.
+            # Le user pourra encore recevoir la récompense auto en finissant son quiz.
+            if not force:
+                p["last_reward_date"] = today
+            save_progress(p)
+        return sent
 
 # ── Command handlers ─────────────────────────────────────────────────────────────
 

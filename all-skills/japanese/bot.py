@@ -1068,6 +1068,12 @@ async def cmd_connu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
         return
 
+    chat_id = update.effective_chat.id
+    # Si un quiz est actif, le canceler — le user veut marquer des mots, pas continuer le quiz
+    if chat_id in quiz_sessions and quiz_sessions[chat_id].get("active"):
+        quiz_sessions[chat_id]["active"] = False
+        del quiz_sessions[chat_id]
+
     p           = load_progress()
     today_words = p.get("today_words", [])
 
@@ -1076,14 +1082,63 @@ async def cmd_connu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     vocab = load_vocab()
-    lines = ""
+    args_raw = " ".join(context.args).strip() if context.args else ""
+
+    # ── Mode args directs : /connu 1 3, /connu gamman, /connu tout ──
+    if args_raw:
+        if args_raw.lower() == "tout":
+            indices = list(range(len(today_words)))
+        else:
+            indices = []
+            for part in args_raw.split():
+                if part.isdigit():
+                    n = int(part)
+                    if 1 <= n <= len(today_words):
+                        indices.append(n - 1)
+                else:
+                    # Fuzzy-match romaji parmi les mots du jour
+                    for i, romaji in enumerate(today_words):
+                        if romaji_match(part.lower(), romaji):
+                            indices.append(i)
+                            break
+
+        if not indices:
+            await safe_send(update.message,
+                f"Aucun mot trouvé dans la liste du jour pour : {args_raw}\nUtilise /connu sans args pour voir la liste."
+            )
+            return
+
+        count = 0
+        old_mastered = count_mastered(p)
+        for idx in sorted(set(indices)):
+            romaji = today_words[idx]
+            p["words"].setdefault(romaji, {})
+            p["words"][romaji]["status"]         = "mastered"
+            p["words"][romaji]["correct_streak"] = 3
+            count += 1
+        new_mastered = count_mastered(p)
+        unlock_msgs  = check_unlocks(p, old_mastered, new_mastered)
+        # Sécurité : on désarme awaiting_connu au cas où il traînait
+        p["awaiting_connu"] = False
+        save_progress(p)
+        await safe_send(update.message, f"✅ {count} mot(s) marqué(s) comme acquis !")
+        for umsg in unlock_msgs:
+            await safe_send(update.message, umsg)
+        return
+
+    # ── Mode liste : show + await numéros ──
+    lines = []
     for i, romaji in enumerate(today_words):
         w = next((v for v in vocab if v["romaji"] == romaji), None)
         if w:
-            lines += f"{i+1}. {romaji} = {w['french']}\n"
+            lines.append(f"{i+1}. {romaji} = {w['french']}")
+        else:
+            lines.append(f"{i+1}. {romaji} = ?")
 
     await safe_send(update.message,
-        f"Mots d'aujourd'hui :\n\n{lines}\nRéponds avec les numéros à marquer comme acquis (ex: 1 3)\nOu tape tout pour tous."
+        "Mots d'aujourd'hui :\n\n" + "\n".join(lines) +
+        "\n\nRéponds avec les numéros à marquer (ex: 1 3) ou tape tout.\n"
+        "Astuce : tu peux aussi taper directement /connu 1 3 ou /connu gamman pour gagner un tour."
     )
     p["awaiting_connu"] = True
     save_progress(p)

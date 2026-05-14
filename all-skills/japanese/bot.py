@@ -8,10 +8,12 @@ import os
 import json
 import asyncio
 import random
+import httpx
 from datetime import datetime, date, timedelta
 from difflib import SequenceMatcher
 from dotenv import load_dotenv
 from telegram import Update, Bot
+from telegram.constants import ChatAction
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -304,23 +306,32 @@ def generate_lesson(words: list, p: dict, quiz_summary: str = None) -> str:
     prompt = f"""Génère une leçon de japonais pour ces mots : {words_str}
 
 RÈGLES STRICTES :
-- Romaji + Hiragana/Katakana uniquement (JAMAIS de Kanji)
+- Romaji + Hiragana uniquement (JAMAIS de Kanji)
+- Pour les mots d'origine étrangère (sumaho, terebi, konpyuuta, kohi, biiru...) : transcris en KATAKANA, pas hiragana
 - Si le romaji fourni est incorrect, corrige-le silencieusement
 - Si la traduction française est inexacte, corrige-la silencieusement
 - Tout en français sauf le japonais
-- Concis, optimisé pour mobile
-- N'utilise PAS de formatage Markdown complexe (évite les * et _ dans les mots japonais)
-- Pour le gras utilise * seulement autour de mots entiers sans espaces intérieurs{extras}
+- Concis, mobile-first
+- Markdown léger : * autour de mots entiers seulement, jamais d'astérisque flottant{extras}
 
 Pour CHAQUE mot, ce format exact :
-*1.* MOT (hiragana) — traduction
-Astuce : association mémo mémorable et drôle
-Exemple : phrase en hiragana (romaji) = traduction française
-[VERBES SEULEMENT : présent / négatif / passé]
+*1.* MOT (hiragana ou katakana) — traduction
+Astuce : association mémo via une sonorité française familière (image vivante, drôle)
+Exemple : phrase entière en hiragana (romaji) = traduction française
+
+POUR LES VERBES uniquement, ajouter 2 lignes :
+  Poli : taberu → tabemasu / tabemasen / tabemashita
+  Te-form : taberu → tabete (sert à lier les actions, demander, requêter)
+
+POUR LES ADJECTIFS en -i (atsui, samui, takai...), ajouter 1 ligne :
+  Négatif : atsui → atsukunai
+
+POUR LES ADJECTIFS en -na (kirei, shizuka...), ajouter 1 ligne :
+  Avec nom : kirei na hana (une jolie fleur)
 
 {quiz_section}"""
 
-    return ask_groq(prompt, "Tu es un prof de japonais expert et motivant. Précis, concis, jamais de kanji. Évite le Markdown complexe.")
+    return ask_groq(prompt, "Tu es un prof de japonais expert. Précis, concis, créatif sur les mnémos (sonorités françaises proches, images vivantes). Jamais de kanji. Distingue hiragana (mots natifs) et katakana (emprunts étrangers).")
 
 def generate_midday_question(p: dict, vocab: list) -> tuple:
     words_data = p.get("words", {})
@@ -456,16 +467,78 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple:
     prefix = "✅" if ok else "❌"
     return ok, f"{prefix} {fb}"
 
+# ── Reward photos ────────────────────────────────────────────────────────────────
+
+async def _fetch_discord_image_urls(limit: int = 100) -> list:
+    token   = os.getenv("DISCORD_BOT_TOKEN")
+    channel = os.getenv("DISCORD_CHANNEL_ID")
+    if not token or not channel:
+        return []
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.get(
+                f"https://discord.com/api/v10/channels/{channel}/messages?limit={limit}",
+                headers={"Authorization": f"Bot {token}"},
+            )
+            if r.status_code != 200:
+                print(f"Discord API {r.status_code}: {r.text[:200]}")
+                return []
+            urls = []
+            for m in r.json():
+                for a in m.get("attachments", []):
+                    if a.get("content_type", "").startswith("image/"):
+                        urls.append(a["url"])
+            return urls
+    except Exception as e:
+        print(f"Discord fetch error: {e}")
+        return []
+
+async def get_reward_photo(p: dict):
+    pool   = p.get("reward_photos", [])
+    recent = p.get("recent_reward_photos", [])
+    if pool:
+        available = [x for x in pool if x not in recent] or pool
+        choice = random.choice(available)
+        recent.append(choice)
+        p["recent_reward_photos"] = recent[-10:]
+        return choice
+    urls = await _fetch_discord_image_urls()
+    if urls:
+        return random.choice(urls)
+    return None
+
+async def maybe_send_reward(bot, chat_id: int):
+    p = load_progress()
+    today = str(date.today())
+    if p.get("last_reward_date") == today:
+        return
+    if not p.get("today_lesson_done"):
+        return
+    photo = await get_reward_photo(p)
+    if not photo:
+        return
+    try:
+        await bot.send_photo(
+            chat_id=chat_id,
+            photo=photo,
+            caption="🎁 Bravo ! Leçon + quiz du jour bouclés — récompense 🎌",
+        )
+        p["last_reward_date"] = today
+        save_progress(p)
+    except Exception as e:
+        print(f"Reward send error: {e}")
+
 # ── Command handlers ─────────────────────────────────────────────────────────────
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await safe_send(update.message,
         "🎌 Sensei — Japonais\n\n"
-        "/japonais — leçon du jour\n"
+        "/japonais — leçon du jour + quiz d'hier\n"
         "/quiz — quiz rapide\n"
-        "/nouveau romaji : traduction — mot prioritaire\n"
-        "/connu — marquer comme acquis\n"
-        "/rang — ton rang et stats"
+        "/mot <terme> — chercher un mot\n"
+        "/rang — ton rang et stats\n"
+        "/aide — toutes les commandes\n\n"
+        "🎁 Termine leçon + quiz → photo surprise"
     )
 
 async def cmd_japonais(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -491,7 +564,11 @@ async def cmd_japonais(update: Update, context: ContextTypes.DEFAULT_TYPE):
         p["weekly_stats"].setdefault("words_learned", 0)
         p["weekly_stats"]["words_learned"] += len([w for w in today_words if p["words"].get(w["romaji"], {}).get("total_correct", 0) == 0])
 
-    await safe_send(update.message, f"{stats_line(p)}\n\nGeneration de ta leçon...")
+    await safe_send(update.message, stats_line(p))
+    try:
+        await context.bot.send_chat_action(update.effective_chat.id, ChatAction.TYPING)
+    except Exception:
+        pass
 
     lesson = generate_lesson(today_words, p, p.get("last_quiz_results"))
     await safe_send(update.message, lesson)
@@ -613,7 +690,96 @@ async def cmd_rang(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if feat_lines:
         msg += f"\n\nDébloqué :\n{feat_lines}"
 
+    pool_count = len(p.get("reward_photos", []))
+    if pool_count:
+        msg += f"\n\n🎁 Pool récompenses : {pool_count} photos"
+
     await safe_send(update.message, msg)
+
+async def cmd_stop(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+        return
+    chat_id = update.effective_chat.id
+    cancelled = []
+    if chat_id in quiz_sessions and quiz_sessions[chat_id].get("active"):
+        del quiz_sessions[chat_id]
+        cancelled.append("quiz")
+    p = load_progress()
+    if p.get("awaiting_connu"):
+        p["awaiting_connu"] = False
+        cancelled.append("/connu")
+    if p.get("awaiting_production"):
+        p["awaiting_production"] = None
+        cancelled.append("pratique")
+    if p.get("midday_expected"):
+        p["midday_expected"] = None
+        cancelled.append("micro-quiz")
+    save_progress(p)
+    if cancelled:
+        await safe_send(update.message, f"🛑 Annulé : {', '.join(cancelled)}")
+    else:
+        await safe_send(update.message, "Rien à annuler.")
+
+async def cmd_mot(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+        return
+    if not context.args:
+        await safe_send(update.message, "Format : /mot <romaji ou français>\nEx: /mot neko ou /mot chat")
+        return
+    query = " ".join(context.args).strip().lower()
+    vocab = load_vocab()
+    p     = load_progress()
+    matches = []
+    for v in vocab:
+        if romaji_match(query, v["romaji"]) or french_match(query, v["french"]):
+            matches.append(v)
+    if matches:
+        lines = []
+        for v in matches[:6]:
+            st = p.get("words", {}).get(v["romaji"], {}).get("status")
+            mark = " 🟢" if st == "mastered" else (" 🟡" if st == "learning" else "")
+            lines.append(f"• {v['romaji']} — {v['french']} ({v.get('type','?')}){mark}")
+        await safe_send(update.message, "📖 Trouvé :\n" + "\n".join(lines))
+    else:
+        try:
+            await context.bot.send_chat_action(update.effective_chat.id, ChatAction.TYPING)
+        except Exception:
+            pass
+        resp = ask_groq(
+            f"Que signifie '{query}' en japonais ? Réponds en 2 lignes max : romaji + hiragana + traduction française. Pas de kanji.",
+            "Prof de japonais concis."
+        )
+        await safe_send(update.message, f"📖 {resp}")
+
+async def cmd_aide(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await safe_send(update.message,
+        "🎌 Sensei — Commandes\n\n"
+        "/japonais — leçon du jour (5 mots) + quiz d'hier\n"
+        "/quiz — quiz rapide sur tes mots en cours\n"
+        "/rang — ton rang, streak et stats\n"
+        "/mot <terme> — chercher un mot (romaji ou français)\n"
+        "/nouveau romaji : trad — ajouter un mot en priorité\n"
+        "/connu — marquer mots du jour comme acquis\n"
+        "/stop — annuler quiz/action en cours\n"
+        "/photo — envoie une photo AVEC /photo en légende pour la mettre au pool de récompenses\n\n"
+        "🎁 Récompense quotidienne : leçon + quiz → photo surprise"
+    )
+
+async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.message.photo:
+        return
+    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+        return
+    caption = (update.message.caption or "").lower()
+    if "/photo" not in caption and "/recompense" not in caption and "/récompense" not in caption:
+        return
+    file_id = update.message.photo[-1].file_id
+    p       = load_progress()
+    photos  = p.setdefault("reward_photos", [])
+    if file_id not in photos:
+        photos.append(file_id)
+    save_progress(p)
+    await safe_send(update.message, f"🎁 Photo ajoutée ! Pool : {len(photos)} photos")
 
 # ── Message handler ───────────────────────────────────────────────────────────────
 
@@ -666,6 +832,11 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             for umsg in unlock_msgs:
                 await asyncio.sleep(0.5)
                 await safe_send(update.message, umsg)
+
+            # 🎁 Récompense quotidienne (leçon + quiz)
+            save_progress(p)
+            await maybe_send_reward(context.bot, chat_id)
+            p = load_progress()
 
             if session["questions"]:
                 vocab = load_vocab()
@@ -756,7 +927,10 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # ── Question japonais libre ──
     save_progress(p)
-    await update.message.reply_text("⏳")
+    try:
+        await context.bot.send_chat_action(update.effective_chat.id, ChatAction.TYPING)
+    except Exception:
+        pass
     resp = ask_groq(text, "Tu es un prof de japonais. Réponds en français, concis, jamais de kanji, utilise romaji + hiragana. Évite le Markdown complexe.")
     for chunk in [resp[i:i+4000] for i in range(0, len(resp), 4000)]:
         await safe_send(update.message, chunk)
@@ -874,6 +1048,10 @@ def main():
     app.add_handler(CommandHandler("nouveau",  cmd_nouveau))
     app.add_handler(CommandHandler("connu",    cmd_connu))
     app.add_handler(CommandHandler("rang",     cmd_rang))
+    app.add_handler(CommandHandler("stop",     cmd_stop))
+    app.add_handler(CommandHandler("mot",      cmd_mot))
+    app.add_handler(CommandHandler(["aide", "help"], cmd_aide))
+    app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
 
     p           = load_progress()

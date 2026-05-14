@@ -516,18 +516,34 @@ async def _reddit_oauth_token():
         return None
 
 async def _reddit_fetch_top(subreddit: str, time_range: str = "week", limit: int = 25) -> list:
+    # 1) Tentative cookie navigateur (le plus simple pour NSFW, contourne OAuth)
+    cookie = os.getenv("REDDIT_COOKIE", "").strip()
+    if cookie:
+        url = f"https://www.reddit.com/r/{subreddit}/top.json?t={time_range}&limit={limit}&raw_json=1"
+        headers = {"Cookie": cookie, "User-Agent": _REDDIT_UA}
+        try:
+            async with httpx.AsyncClient(timeout=15, headers=headers) as client:
+                r = await client.get(url)
+                if r.status_code == 200:
+                    return r.json().get("data", {}).get("children", [])
+                print(f"Reddit cookie r/{subreddit} {r.status_code} — cookie peut-être expiré")
+        except Exception as e:
+            print(f"Reddit cookie fetch error: {e}")
+
+    # 2) Fallback OAuth (script-type app)
     token = await _reddit_oauth_token()
     if token:
         url = f"https://oauth.reddit.com/r/{subreddit}/top?t={time_range}&limit={limit}&raw_json=1"
         headers = {"Authorization": f"Bearer {token}", "User-Agent": _REDDIT_UA}
     else:
+        # 3) Fallback anonyme (SFW seulement)
         url = f"https://www.reddit.com/r/{subreddit}/top.json?t={time_range}&limit={limit}&raw_json=1"
         headers = {"User-Agent": _REDDIT_UA}
     try:
         async with httpx.AsyncClient(timeout=15, headers=headers) as client:
             r = await client.get(url)
             if r.status_code == 403 and not token:
-                print(f"Reddit r/{subreddit} 403 (NSFW ou privé — configure REDDIT_CLIENT_ID/SECRET/USERNAME/PASSWORD pour OAuth)")
+                print(f"Reddit r/{subreddit} 403 (NSFW — configure REDDIT_COOKIE depuis ton navigateur)")
                 return []
             if r.status_code != 200:
                 print(f"Reddit r/{subreddit} {r.status_code}")

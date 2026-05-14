@@ -14,6 +14,7 @@ from difflib import SequenceMatcher
 from dotenv import load_dotenv
 from telegram import Update, Bot
 from telegram.constants import ChatAction
+from telegram.error import Conflict, NetworkError
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -1083,6 +1084,17 @@ def main():
     app.add_handler(CommandHandler(["aide", "help"], cmd_aide))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+
+    async def error_handler(update, context):
+        err = context.error
+        if isinstance(err, Conflict):
+            return  # another instance briefly holds the polling lock — retry silently
+        if isinstance(err, NetworkError):
+            print(f"NetworkError (retry auto) : {err}")
+            return
+        print(f"⚠️ Bot error: {err!r}")
+
+    app.add_error_handler(error_handler)
 
     p           = load_progress()
     lesson_hour = p.get("lesson_hour", 8)

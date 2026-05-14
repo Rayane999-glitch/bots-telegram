@@ -629,6 +629,77 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict) -> bool:
     p["recent_reddit_post_ids"] = recent[-100:]
     return True
 
+async def _rule34_fetch_top(tag_combo: str, limit: int = 100) -> list:
+    """Fetch posts from rule34.xxx for a tag combination (e.g. 'feet+blowjob').
+    No auth required. Returns raw post dicts."""
+    safe_combo = tag_combo.replace(" ", "_")
+    tags = f"{safe_combo}+sort:score:desc"
+    url = (
+        f"https://api.rule34.xxx/index.php?page=dapi&s=post&q=index"
+        f"&limit={limit}&tags={tags}&json=1"
+    )
+    try:
+        async with httpx.AsyncClient(timeout=15, headers={"User-Agent": _REDDIT_UA}) as client:
+            r = await client.get(url)
+            if r.status_code != 200:
+                print(f"Rule34 {tag_combo} {r.status_code}")
+                return []
+            data = r.json()
+            return data if isinstance(data, list) else []
+    except Exception as e:
+        print(f"Rule34 fetch error ({tag_combo}): {e}")
+        return []
+
+async def _send_rule34_reward(bot, chat_id: int, p: dict) -> bool:
+    tags_raw = os.getenv("RULE34_TAGS", "").strip()
+    if not tags_raw:
+        return False
+    combos = [t.strip() for t in tags_raw.replace(";", ",").split(",") if t.strip()]
+    if not combos:
+        return False
+    combo = random.choice(combos)
+    posts = await _rule34_fetch_top(combo, limit=100)
+    if not posts:
+        return False
+
+    # Filtre : on garde les vrais fichiers images (pas vidéos/swf)
+    valid = []
+    for post in posts:
+        url = post.get("file_url") or ""
+        if not url:
+            continue
+        ext = url.lower().split("?")[0].rsplit(".", 1)[-1]
+        if ext in ("mp4", "webm", "swf", "mov"):
+            continue
+        valid.append(post)
+    if not valid:
+        return False
+
+    seen = set(p.get("recent_rule34_ids", []))
+    candidates = [post for post in valid if str(post.get("id")) not in seen]
+    if not candidates:
+        candidates = valid
+
+    # Pioche dans le top 30 par score, random parmi
+    pool = candidates[:30] if len(candidates) > 30 else candidates
+    pick = random.choice(pool)
+
+    pid     = str(pick.get("id"))
+    score   = pick.get("score", 0)
+    file_url = pick.get("file_url")
+    caption = f"🎁 rule34 — {combo.replace('+', ', ')}\n⬆️ {score} score"
+
+    try:
+        await bot.send_photo(chat_id=chat_id, photo=file_url, caption=caption)
+    except Exception as e:
+        print(f"Rule34 send error ({pid}, {file_url}): {e}")
+        return False
+
+    recent = p.setdefault("recent_rule34_ids", [])
+    recent.append(pid)
+    p["recent_rule34_ids"] = recent[-100:]
+    return True
+
 async def _send_pool_reward(bot, chat_id: int, p: dict) -> bool:
     pool   = p.get("reward_photos", [])
     recent = p.get("recent_reward_photos", [])
@@ -649,24 +720,43 @@ async def _send_pool_reward(bot, chat_id: int, p: dict) -> bool:
         print(f"Pool reward send error: {e}")
         return False
 
-async def maybe_send_reward(bot, chat_id: int, force: bool = False):
+async def maybe_send_reward(bot, chat_id: int, force: bool = False) -> bool:
     p = load_progress()
     today = str(date.today())
     if not force:
         if p.get("last_reward_date") == today:
-            return
+            return False
         if not p.get("today_lesson_done"):
-            return
+            return False
 
-    # 1) Reddit live (préféré si configuré)
-    sent = await _send_reddit_reward(bot, chat_id, p)
-    # 2) Fallback : pool perso (file_ids depuis /photo ou /import)
+    # Sources disponibles selon env vars
+    have_reddit = bool(os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT"))
+    have_rule34 = bool(os.getenv("RULE34_TAGS", "").strip())
+
+    sources = []
+    if have_reddit:
+        sources.append("reddit")
+    if have_rule34:
+        sources.append("rule34")
+    random.shuffle(sources)  # ordre random pour mixer
+
+    sent = False
+    for src in sources:
+        if src == "reddit":
+            sent = await _send_reddit_reward(bot, chat_id, p)
+        elif src == "rule34":
+            sent = await _send_rule34_reward(bot, chat_id, p)
+        if sent:
+            break
+
+    # Dernier recours : pool perso /photo + /import
     if not sent:
         sent = await _send_pool_reward(bot, chat_id, p)
 
     if sent:
         p["last_reward_date"] = today
         save_progress(p)
+    return sent
 
 # ── Command handlers ─────────────────────────────────────────────────────────────
 
@@ -913,7 +1003,15 @@ async def cmd_recompense(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
         return
     await safe_send(update.message, "🎁 Test récompense…")
-    await maybe_send_reward(context.bot, update.effective_chat.id, force=True)
+    sent = await maybe_send_reward(context.bot, update.effective_chat.id, force=True)
+    if not sent:
+        await safe_send(update.message,
+            "❌ Aucune photo envoyée. Vérifie au moins une de ces sources :\n"
+            "• REWARD_SUBREDDITS (avec REDDIT_COOKIE pour NSFW)\n"
+            "• RULE34_TAGS (sans auth, NSFW-friendly)\n"
+            "• Pool /photo perso\n\n"
+            "Regarde les Deploy Logs pour la raison exacte."
+        )
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = update.effective_message

@@ -653,12 +653,16 @@ async def _rule34_fetch_top(tag_combo: str, limit: int = 100) -> list:
 async def _send_rule34_reward(bot, chat_id: int, p: dict) -> bool:
     tags_raw = os.getenv("RULE34_TAGS", "").strip()
     if not tags_raw:
+        print("[rule34] RULE34_TAGS vide ou absent")
         return False
     combos = [t.strip() for t in tags_raw.replace(";", ",").split(",") if t.strip()]
     if not combos:
+        print("[rule34] aucun tag combo après parsing")
         return False
     combo = random.choice(combos)
+    print(f"[rule34] tag combo choisi: '{combo}'")
     posts = await _rule34_fetch_top(combo, limit=100)
+    print(f"[rule34] fetched {len(posts)} posts pour '{combo}'")
     if not posts:
         return False
 
@@ -732,20 +736,24 @@ async def maybe_send_reward(bot, chat_id: int, force: bool = False) -> bool:
     # Sources disponibles selon env vars
     have_reddit = bool(os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT"))
     have_rule34 = bool(os.getenv("RULE34_TAGS", "").strip())
+    print(f"[reward] sources: reddit={have_reddit} rule34={have_rule34}")
 
     sources = []
     if have_reddit:
         sources.append("reddit")
     if have_rule34:
         sources.append("rule34")
-    random.shuffle(sources)  # ordre random pour mixer
+    random.shuffle(sources)
+    print(f"[reward] try order: {sources}")
 
     sent = False
     for src in sources:
+        print(f"[reward] trying {src}…")
         if src == "reddit":
             sent = await _send_reddit_reward(bot, chat_id, p)
         elif src == "rule34":
             sent = await _send_rule34_reward(bot, chat_id, p)
+        print(f"[reward] {src} sent={sent}")
         if sent:
             break
 

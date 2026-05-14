@@ -17,6 +17,7 @@ from telegram.ext import (
     filters,
     ContextTypes,
 )
+from telegram.error import Conflict, NetworkError
 from groq import Groq
 
 load_dotenv()
@@ -320,6 +321,20 @@ def main():
     app.add_handler(CommandHandler("prix",    cmd_prix))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+
+    _conflict_count = [0]
+    async def error_handler(update, context):
+        err = context.error
+        if isinstance(err, Conflict):
+            _conflict_count[0] += 1
+            if _conflict_count[0] == 1 or _conflict_count[0] % 30 == 0:
+                print(f"⚠️ Conflict #{_conflict_count[0]} — un autre process poll le même token.")
+            return
+        if isinstance(err, NetworkError):
+            print(f"NetworkError (retry auto) : {err}")
+            return
+        print(f"⚠️ Bot error: {err!r}")
+    app.add_error_handler(error_handler)
 
     print("🤖 Alfred démarré — Prix eBay actif.")
     app.run_polling(allowed_updates=Update.ALL_TYPES)

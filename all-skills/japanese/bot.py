@@ -1273,7 +1273,7 @@ def main():
     app.add_handler(CommandHandler("stop",     cmd_stop))
     app.add_handler(CommandHandler("mot",      cmd_mot))
     app.add_handler(CommandHandler(["aide", "help"], cmd_aide))
-    app.add_handler(CommandHandler(["recompense", "récompense", "reward"], cmd_recompense))
+    app.add_handler(CommandHandler(["recompense", "reward"], cmd_recompense))
     app.add_handler(CommandHandler("import",   cmd_import))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     app.add_handler(MessageHandler(filters.Document.ALL, handle_document))

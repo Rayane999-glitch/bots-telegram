@@ -9,6 +9,7 @@ import json
 import asyncio
 import random
 from datetime import datetime, date, timedelta
+from difflib import SequenceMatcher
 from dotenv import load_dotenv
 from telegram import Update, Bot
 from telegram.ext import (
@@ -378,23 +379,68 @@ def quiz_question_text(session: dict) -> str:
     else:
         return f"Question {n}/{tot} — JP vers FR\nQue signifie {q['romaji']} ?"
 
+def romaji_normalize(s: str) -> str:
+    """Romaji is phonetic, not a fixed alphabet. Normalize across Hepburn/Kunrei
+    + macron variants + long-vowel digraphs so 'kuukou' = 'kūkō' = 'kuko'."""
+    s = s.lower().strip()
+    # Macrons → plain vowel
+    for a, b in [("ā","a"),("ē","e"),("ī","i"),("ō","o"),("ū","u")]:
+        s = s.replace(a, b)
+    # Hepburn → Kunrei (and vice versa) — unify
+    for a, b in [("shi","si"),("chi","ti"),("tsu","tu"),("fu","hu"),
+                 ("ji","zi"),("ja","zya"),("ju","zyu"),("jo","zyo"),
+                 ("sha","sya"),("shu","syu"),("sho","syo"),
+                 ("cha","tya"),("chu","tyu"),("cho","tyo")]:
+        s = s.replace(a, b)
+    # Collapse common long-vowel digraphs
+    for a, b in [("oo","o"),("ou","o"),("uu","u"),("ei","e"),("aa","a"),("ii","i")]:
+        s = s.replace(a, b)
+    return s
+
+def romaji_match(user: str, correct: str) -> bool:
+    """Lenient match — accepts romaji variants, macrons, minor typos."""
+    if not user or not correct:
+        return False
+    u = user.lower().strip()
+    c = correct.lower().strip()
+    if u == c:
+        return True
+    if len(u) >= 3 and (u in c or c in u):
+        return True
+    nu = romaji_normalize(u)
+    nc = romaji_normalize(c)
+    if nu == nc:
+        return True
+    if len(nu) >= 3 and (nu in nc or nc in nu):
+        return True
+    threshold = 0.85 if len(nc) <= 4 else 0.78
+    return SequenceMatcher(None, nu, nc).ratio() >= threshold
+
+def french_match(user: str, correct: str) -> bool:
+    """Lenient match for french answers — handles '/' alternatives + typos."""
+    if not user or not correct:
+        return False
+    u = user.lower().strip()
+    for part in correct.lower().split("/"):
+        p_norm = part.strip()
+        if not p_norm or len(u) < 2:
+            continue
+        if u == p_norm:
+            return True
+        if len(u) >= 3 and len(p_norm) >= 3 and (u in p_norm or p_norm in u):
+            return True
+        if SequenceMatcher(None, u, p_norm).ratio() >= 0.82:
+            return True
+    return False
+
 def quiz_check(session: dict, answer: str, p: dict) -> tuple:
     q   = session["questions"][session["index"]]
     ans = answer.strip().lower()
 
     if q["direction"] == "fr_to_jp":
-        correct_ans = q["romaji"].lower()
-        ok = ans == correct_ans or (len(ans) >= 3 and (ans in correct_ans or correct_ans in ans))
+        ok = romaji_match(ans, q["romaji"])
     else:
-        correct_ans = q["french"].lower()
-        ok = False
-        for part in correct_ans.split("/"):
-            p_norm = part.strip()
-            if not p_norm or len(ans) < 2:
-                continue
-            if ans == p_norm or (len(ans) >= 3 and len(p_norm) >= 3 and (ans in p_norm or p_norm in ans)):
-                ok = True
-                break
+        ok = french_match(ans, q["french"])
 
     session["correct"] += ok
     if not ok:
@@ -658,18 +704,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if word:
             ans = text.strip().lower()
             if direction == "fr_to_jp":
-                er = expected_romaji.lower()
-                ok = ans == er or (len(ans) >= 3 and (ans in er or er in ans))
+                ok = romaji_match(ans, expected_romaji)
             else:
-                correct = (expected_french or word["french"]).lower()
-                ok = False
-                for part in correct.split("/"):
-                    p_norm = part.strip()
-                    if not p_norm or len(ans) < 2:
-                        continue
-                    if ans == p_norm or (len(ans) >= 3 and len(p_norm) >= 3 and (ans in p_norm or p_norm in ans)):
-                        ok = True
-                        break
+                ok = french_match(ans, expected_french or word["french"])
 
             update_after_quiz(p, expected_romaji, ok)
             prefix = "✅" if ok else "❌"

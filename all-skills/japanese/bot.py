@@ -631,23 +631,35 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict) -> bool:
 
 async def _rule34_fetch_top(tag_combo: str, limit: int = 100) -> list:
     """Fetch posts from rule34.xxx for a tag combination (e.g. 'feet+blowjob').
-    No auth required. Returns raw post dicts."""
+    Requires RULE34_API_KEY + RULE34_USER_ID env vars (free, from account options)."""
+    api_key = os.getenv("RULE34_API_KEY", "").strip()
+    user_id = os.getenv("RULE34_USER_ID", "").strip()
+    if not api_key or not user_id:
+        print("[rule34] manque RULE34_API_KEY + RULE34_USER_ID (depuis rule34.xxx → account → options)")
+        return []
+
     safe_combo = tag_combo.replace(" ", "_")
     tags = f"{safe_combo}+sort:score:desc"
     url = (
         f"https://api.rule34.xxx/index.php?page=dapi&s=post&q=index"
         f"&limit={limit}&tags={tags}&json=1"
+        f"&api_key={api_key}&user_id={user_id}"
     )
     try:
         async with httpx.AsyncClient(timeout=15, headers={"User-Agent": _REDDIT_UA}) as client:
             r = await client.get(url)
             if r.status_code != 200:
-                print(f"Rule34 {tag_combo} {r.status_code}")
+                print(f"[rule34] {tag_combo} HTTP {r.status_code}: {r.text[:150]}")
                 return []
-            data = r.json()
+            try:
+                data = r.json()
+            except Exception:
+                # rule34 retourne parfois une string d'erreur en plain text
+                print(f"[rule34] {tag_combo} réponse non-JSON: {r.text[:200]}")
+                return []
             return data if isinstance(data, list) else []
     except Exception as e:
-        print(f"Rule34 fetch error ({tag_combo}): {e}")
+        print(f"[rule34] fetch error ({tag_combo}): {e}")
         return []
 
 async def _send_rule34_reward(bot, chat_id: int, p: dict) -> bool:

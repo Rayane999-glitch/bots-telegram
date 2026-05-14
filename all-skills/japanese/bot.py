@@ -679,42 +679,65 @@ async def _send_rule34_reward(bot, chat_id: int, p: dict) -> bool:
     if not posts:
         return False
 
-    # Filtre : on garde les vrais fichiers images (pas vidéos/swf)
+    # Filtre les fichiers non-image et les ratios extrêmes qui font planter Telegram
     valid = []
     for post in posts:
         url = post.get("file_url") or ""
         if not url:
             continue
         ext = url.lower().split("?")[0].rsplit(".", 1)[-1]
-        if ext in ("mp4", "webm", "swf", "mov"):
+        if ext in ("mp4", "webm", "swf", "mov", "gif"):
             continue
+        # Telegram rejette les images au ratio > 20:1 (panoramas, strips)
+        w = int(post.get("width", 0) or 0)
+        h = int(post.get("height", 0) or 0)
+        if w and h:
+            ratio = max(w, h) / min(w, h)
+            if ratio > 18:
+                continue
         valid.append(post)
     if not valid:
         return False
 
-    seen = set(p.get("recent_rule34_ids", []))
-    candidates = [post for post in valid if str(post.get("id")) not in seen]
-    if not candidates:
-        candidates = valid
+    seen      = set(p.get("recent_rule34_ids", []))
+    blacklist = set(p.get("rule34_blacklist", []))
 
-    # Pioche dans le top 30 par score, random
-    pool = candidates[:30] if len(candidates) > 30 else candidates
+    def post_score(post):
+        # bonus aux posts avec vrai sample (downscale), pénalité sinon
+        s_url = post.get("sample_url") or ""
+        f_url = post.get("file_url") or ""
+        has_real_sample = bool(s_url) and "/samples/" in s_url and s_url != f_url
+        return (1 if has_real_sample else 0, post.get("score", 0))
+
+    candidates = [
+        post for post in valid
+        if str(post.get("id")) not in seen
+        and str(post.get("id")) not in blacklist
+    ]
+    if not candidates:
+        candidates = [post for post in valid if str(post.get("id")) not in blacklist] or valid
+
+    # Tri : posts avec vrai sample d'abord, puis score décroissant
+    candidates.sort(key=post_score, reverse=True)
+    pool = candidates[:30]
     random.shuffle(pool)
 
     # Essaie jusqu'à 8 posts en téléchargeant nous-mêmes (check taille + bytes upload)
     TG_PHOTO_MAX = 9_500_000  # ~10MB max Telegram upload (on garde marge)
+
+    def _blacklist_post(post_id: str):
+        bl = p.setdefault("rule34_blacklist", [])
+        if post_id not in bl:
+            bl.append(post_id)
+        p["rule34_blacklist"] = bl[-500:]  # cap à 500 pour pas exploser progress.json
+
     for attempt, pick in enumerate(pool[:8], 1):
         pid     = str(pick.get("id"))
         score   = pick.get("score", 0)
         # Toujours préférer sample_url (downscaled) → file_url fallback
         url_to_send = pick.get("sample_url") or pick.get("file_url")
         if not url_to_send:
-            continue
-
-        # Skip GIFs animés et autres formats que Telegram traite comme animation
-        ext_check = url_to_send.lower().split("?")[0].rsplit(".", 1)[-1]
-        if ext_check == "gif":
-            print(f"[rule34] try {attempt}/8 post {pid} skip gif")
+            _blacklist_post(pid)
             continue
 
         try:
@@ -722,13 +745,16 @@ async def _send_rule34_reward(bot, chat_id: int, p: dict) -> bool:
                 r = await client.get(url_to_send)
                 if r.status_code != 200:
                     print(f"[rule34] try {attempt}/8 post {pid} dl HTTP {r.status_code}")
+                    _blacklist_post(pid)
                     continue
                 data = r.content
                 if len(data) > TG_PHOTO_MAX:
                     print(f"[rule34] try {attempt}/8 post {pid} trop gros ({len(data)//1024} KB)")
+                    _blacklist_post(pid)
                     continue
         except Exception as e:
             print(f"[rule34] try {attempt}/8 post {pid} dl error: {e}")
+            _blacklist_post(pid)
             continue
 
         caption = f"🎁 rule34 — {combo.replace('+', ', ')}\n⬆️ {score} score"
@@ -741,6 +767,7 @@ async def _send_rule34_reward(bot, chat_id: int, p: dict) -> bool:
             return True
         except Exception as e:
             print(f"[rule34] try {attempt}/8 post {pid} send error: {e}")
+            _blacklist_post(pid)
             continue
     return False
 

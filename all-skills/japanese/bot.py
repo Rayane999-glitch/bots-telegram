@@ -477,11 +477,58 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple:
 _REDDIT_UA = "Sensei-Bot/1.0 (Telegram learning bot)"
 _IMG_EXTS  = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 
-async def _reddit_fetch_top(subreddit: str, time_range: str = "week", limit: int = 25) -> list:
-    url = f"https://www.reddit.com/r/{subreddit}/top.json?t={time_range}&limit={limit}&raw_json=1"
+# Cache pour le token OAuth Reddit
+_reddit_token_cache = {"token": None, "expires_at": 0.0}
+
+async def _reddit_oauth_token():
+    """Récupère un access_token OAuth Reddit (script-type app) si configuré."""
+    import time as _t
+    import base64 as _b64
+    now = _t.time()
+    if _reddit_token_cache["token"] and now < _reddit_token_cache["expires_at"] - 60:
+        return _reddit_token_cache["token"]
+    cid     = os.getenv("REDDIT_CLIENT_ID")
+    csecret = os.getenv("REDDIT_CLIENT_SECRET")
+    user    = os.getenv("REDDIT_USERNAME")
+    pw      = os.getenv("REDDIT_PASSWORD")
+    if not all([cid, csecret, user, pw]):
+        return None
     try:
-        async with httpx.AsyncClient(timeout=15, headers={"User-Agent": _REDDIT_UA}) as client:
+        creds = _b64.b64encode(f"{cid}:{csecret}".encode()).decode()
+        async with httpx.AsyncClient(timeout=15) as client:
+            r = await client.post(
+                "https://www.reddit.com/api/v1/access_token",
+                headers={"Authorization": f"Basic {creds}", "User-Agent": _REDDIT_UA},
+                data={"grant_type": "password", "username": user, "password": pw},
+            )
+            if r.status_code != 200:
+                print(f"Reddit OAuth {r.status_code}: {r.text[:200]}")
+                return None
+            data = r.json()
+            tok = data.get("access_token")
+            exp = data.get("expires_in", 3600)
+            if tok:
+                _reddit_token_cache["token"] = tok
+                _reddit_token_cache["expires_at"] = now + exp
+            return tok
+    except Exception as e:
+        print(f"Reddit OAuth error: {e}")
+        return None
+
+async def _reddit_fetch_top(subreddit: str, time_range: str = "week", limit: int = 25) -> list:
+    token = await _reddit_oauth_token()
+    if token:
+        url = f"https://oauth.reddit.com/r/{subreddit}/top?t={time_range}&limit={limit}&raw_json=1"
+        headers = {"Authorization": f"Bearer {token}", "User-Agent": _REDDIT_UA}
+    else:
+        url = f"https://www.reddit.com/r/{subreddit}/top.json?t={time_range}&limit={limit}&raw_json=1"
+        headers = {"User-Agent": _REDDIT_UA}
+    try:
+        async with httpx.AsyncClient(timeout=15, headers=headers) as client:
             r = await client.get(url)
+            if r.status_code == 403 and not token:
+                print(f"Reddit r/{subreddit} 403 (NSFW ou privé — configure REDDIT_CLIENT_ID/SECRET/USERNAME/PASSWORD pour OAuth)")
+                return []
             if r.status_code != 200:
                 print(f"Reddit r/{subreddit} {r.status_code}")
                 return []

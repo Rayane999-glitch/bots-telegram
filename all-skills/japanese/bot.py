@@ -270,7 +270,10 @@ async def safe_send(target, text: str, parse_mode: str = "Markdown"):
         else:
             await target.send_message(chat_id=TELEGRAM_CHAT_ID, text=text, parse_mode=parse_mode)
     except Exception:
-        clean = text.replace("*", "").replace("_", "").replace("`", "")
+        # Plain-text fallback: strip Markdown markers that would look like
+        # raw glyphs, but keep '_' since it commonly appears literally in
+        # env var names, identifiers, urls, etc.
+        clean = text.replace("*", "").replace("`", "")
         try:
             if hasattr(target, "reply_text"):
                 await target.reply_text(clean)

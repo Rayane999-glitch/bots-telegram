@@ -696,25 +696,29 @@ async def _send_rule34_reward(bot, chat_id: int, p: dict) -> bool:
     if not candidates:
         candidates = valid
 
-    # Pioche dans le top 30 par score, random parmi
+    # Pioche dans le top 30 par score, random
     pool = candidates[:30] if len(candidates) > 30 else candidates
-    pick = random.choice(pool)
+    random.shuffle(pool)
 
-    pid     = str(pick.get("id"))
-    score   = pick.get("score", 0)
-    file_url = pick.get("file_url")
-    caption = f"🎁 rule34 — {combo.replace('+', ', ')}\n⬆️ {score} score"
-
-    try:
-        await bot.send_photo(chat_id=chat_id, photo=file_url, caption=caption)
-    except Exception as e:
-        print(f"Rule34 send error ({pid}, {file_url}): {e}")
-        return False
-
-    recent = p.setdefault("recent_rule34_ids", [])
-    recent.append(pid)
-    p["recent_rule34_ids"] = recent[-100:]
-    return True
+    # Essaie jusqu'à 5 posts au cas où l'un fait > limite Telegram ou autre souci
+    for attempt, pick in enumerate(pool[:5], 1):
+        pid     = str(pick.get("id"))
+        score   = pick.get("score", 0)
+        # sample_url (~800px, <1MB) > file_url (original, peut faire 10MB+)
+        url_to_send = pick.get("sample_url") or pick.get("file_url")
+        if not url_to_send:
+            continue
+        caption = f"🎁 rule34 — {combo.replace('+', ', ')}\n⬆️ {score} score"
+        try:
+            await bot.send_photo(chat_id=chat_id, photo=url_to_send, caption=caption)
+            recent = p.setdefault("recent_rule34_ids", [])
+            recent.append(pid)
+            p["recent_rule34_ids"] = recent[-100:]
+            return True
+        except Exception as e:
+            print(f"[rule34] try {attempt}/5 post {pid} fail: {e}")
+            continue
+    return False
 
 async def _send_pool_reward(bot, chat_id: int, p: dict) -> bool:
     pool   = p.get("reward_photos", [])

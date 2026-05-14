@@ -16,6 +16,7 @@ Ou en ligne de commande :
 
 import os
 import sys
+import ssl
 import json
 import time
 import argparse
@@ -24,11 +25,18 @@ import urllib.parse
 import urllib.error
 from datetime import datetime, timedelta, timezone
 
+# macOS' python.org Python ships without CA certs wired up; use certifi if present.
+try:
+    import certifi
+    _SSL_CTX = ssl.create_default_context(cafile=certifi.where())
+except ImportError:
+    _SSL_CTX = ssl.create_default_context()
+
 
 def http_get(url: str, token: str):
     req = urllib.request.Request(url, headers={"Authorization": token, "User-Agent": "Mozilla/5.0"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30, context=_SSL_CTX) as resp:
             return resp.status, json.loads(resp.read().decode())
     except urllib.error.HTTPError as e:
         body = ""

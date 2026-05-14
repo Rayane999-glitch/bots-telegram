@@ -762,7 +762,8 @@ async def cmd_aide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/nouveau romaji : trad — ajouter un mot en priorité\n"
         "/connu — marquer mots du jour comme acquis\n"
         "/stop — annuler quiz/action en cours\n"
-        "/photo — envoie une photo AVEC /photo en légende pour la mettre au pool de récompenses\n\n"
+        "/photo — envoie une photo AVEC /photo en légende pour la mettre au pool de récompenses\n"
+        "/import — importer des photos depuis un JSON DiscordChatExporter\n\n"
         "🎁 Récompense quotidienne : leçon + quiz → photo surprise\n"
         "📷 Tu peux aussi forward des photos dans un channel Telegram où Sensei est admin — capture auto"
     )
@@ -811,6 +812,115 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         photos.append(file_id)
     save_progress(p)
     await safe_send(msg, f"🎁 Photo ajoutée ! Pool : {len(photos)} photos")
+
+# ── Import Discord (DCE JSON) ────────────────────────────────────────────────────
+
+import re as _re
+
+async def cmd_import(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+        return
+    await safe_send(update.message,
+        "📥 Import Discord (via DiscordChatExporter)\n\n"
+        "1. Installe DCE : https://github.com/Tyrrrz/DiscordChatExporter\n"
+        "2. Récupère ton token Discord (DevTools navigateur → Network → Authorization)\n"
+        "3. Exporte le channel :\n"
+        "   dotnet DiscordChatExporter.Cli.dll export -t <token> -c <channel_id> --format Json -o channel.json\n"
+        "   (option : --after 'YYYY-MM-DD' pour les 30 derniers jours)\n"
+        "4. Envoie-moi le fichier .json avec /import en légende\n\n"
+        "Options de légende :\n"
+        "/import → toutes les images de l'export\n"
+        "/import top 50 → top 50 par nombre de réactions\n\n"
+        "⚠️ Les URLs Discord expirent en 24h — importe dans la journée qui suit l'export."
+    )
+
+async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not update.message or not update.message.document:
+        return
+    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+        return
+    caption = (update.message.caption or "").lower()
+    if "/import" not in caption:
+        return
+
+    doc = update.message.document
+    fname = (doc.file_name or "").lower()
+    if not fname.endswith(".json"):
+        await safe_send(update.message, "❌ Format attendu : fichier .json (export DCE)")
+        return
+
+    await safe_send(update.message, "📥 Lecture du JSON…")
+    try:
+        file = await doc.get_file()
+        raw = bytes(await file.download_as_bytearray())
+        data = json.loads(raw)
+    except Exception as e:
+        await safe_send(update.message, f"❌ JSON invalide : {e}")
+        return
+
+    messages = data.get("messages", [])
+    # Extract candidates: (msg, list of image URLs, total reactions)
+    candidates = []
+    for m in messages:
+        urls = []
+        for a in m.get("attachments", []):
+            mime = (a.get("contentType") or "").lower()
+            url  = a.get("url") or ""
+            if not url:
+                continue
+            if mime.startswith("image/") or url.lower().split("?")[0].endswith((".jpg",".jpeg",".png",".webp",".gif")):
+                urls.append(url)
+        if not urls:
+            continue
+        reactions_count = sum(r.get("count", 0) for r in m.get("reactions", []))
+        candidates.append({"urls": urls, "reactions": reactions_count})
+
+    # Optional "top N" filter
+    top_match = _re.search(r"top\s+(\d+)", caption)
+    if top_match:
+        n = int(top_match.group(1))
+        candidates.sort(key=lambda x: x["reactions"], reverse=True)
+        candidates = candidates[:n]
+
+    image_urls = [u for c in candidates for u in c["urls"]]
+    if not image_urls:
+        await safe_send(update.message, "Aucune image trouvée dans cet export.")
+        return
+
+    await safe_send(update.message, f"📸 {len(image_urls)} images détectées. Import (≈{len(image_urls)}s)…")
+
+    p       = load_progress()
+    pool    = p.setdefault("reward_photos", [])
+    added   = 0
+    failed  = 0
+    chat_id = update.effective_chat.id
+
+    for i, url in enumerate(image_urls):
+        try:
+            sent = await context.bot.send_photo(chat_id=chat_id, photo=url, disable_notification=True)
+            fid = sent.photo[-1].file_id
+            if fid not in pool:
+                pool.append(fid)
+                added += 1
+            try:
+                await context.bot.delete_message(chat_id=chat_id, message_id=sent.message_id)
+            except Exception:
+                pass
+        except Exception as e:
+            failed += 1
+            print(f"Import error [{i}] {url[:80]}…: {e}")
+        # Save every 10 to be safe
+        if (i + 1) % 10 == 0:
+            save_progress(p)
+        await asyncio.sleep(0.8)  # Telegram rate limit per chat
+
+    save_progress(p)
+    await safe_send(update.message,
+        f"✅ Import terminé\n"
+        f"Ajoutées : {added} nouvelles photos\n"
+        f"Échecs : {failed} (souvent URLs expirées >24h)\n"
+        f"Pool total : {len(pool)}"
+    )
 
 # ── Message handler ───────────────────────────────────────────────────────────────
 
@@ -1082,7 +1192,9 @@ def main():
     app.add_handler(CommandHandler("stop",     cmd_stop))
     app.add_handler(CommandHandler("mot",      cmd_mot))
     app.add_handler(CommandHandler(["aide", "help"], cmd_aide))
+    app.add_handler(CommandHandler("import",   cmd_import))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
+    app.add_handler(MessageHandler(filters.Document.ALL, handle_document))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
 
     async def error_handler(update, context):

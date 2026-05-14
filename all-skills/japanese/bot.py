@@ -5,6 +5,7 @@ Leçons quotidiennes, quiz, répétition espacée, système de rang.
 """
 
 import os
+import io
 import json
 import asyncio
 import random
@@ -700,23 +701,46 @@ async def _send_rule34_reward(bot, chat_id: int, p: dict) -> bool:
     pool = candidates[:30] if len(candidates) > 30 else candidates
     random.shuffle(pool)
 
-    # Essaie jusqu'à 5 posts au cas où l'un fait > limite Telegram ou autre souci
-    for attempt, pick in enumerate(pool[:5], 1):
+    # Essaie jusqu'à 8 posts en téléchargeant nous-mêmes (check taille + bytes upload)
+    TG_PHOTO_MAX = 9_500_000  # ~10MB max Telegram upload (on garde marge)
+    for attempt, pick in enumerate(pool[:8], 1):
         pid     = str(pick.get("id"))
         score   = pick.get("score", 0)
-        # sample_url (~800px, <1MB) > file_url (original, peut faire 10MB+)
+        # Toujours préférer sample_url (downscaled) → file_url fallback
         url_to_send = pick.get("sample_url") or pick.get("file_url")
         if not url_to_send:
             continue
+
+        # Skip GIFs animés et autres formats que Telegram traite comme animation
+        ext_check = url_to_send.lower().split("?")[0].rsplit(".", 1)[-1]
+        if ext_check == "gif":
+            print(f"[rule34] try {attempt}/8 post {pid} skip gif")
+            continue
+
+        try:
+            async with httpx.AsyncClient(timeout=20, headers={"User-Agent": _REDDIT_UA, "Referer": "https://rule34.xxx/"}) as client:
+                r = await client.get(url_to_send)
+                if r.status_code != 200:
+                    print(f"[rule34] try {attempt}/8 post {pid} dl HTTP {r.status_code}")
+                    continue
+                data = r.content
+                if len(data) > TG_PHOTO_MAX:
+                    print(f"[rule34] try {attempt}/8 post {pid} trop gros ({len(data)//1024} KB)")
+                    continue
+        except Exception as e:
+            print(f"[rule34] try {attempt}/8 post {pid} dl error: {e}")
+            continue
+
         caption = f"🎁 rule34 — {combo.replace('+', ', ')}\n⬆️ {score} score"
         try:
-            await bot.send_photo(chat_id=chat_id, photo=url_to_send, caption=caption)
+            await bot.send_photo(chat_id=chat_id, photo=io.BytesIO(data), caption=caption)
             recent = p.setdefault("recent_rule34_ids", [])
             recent.append(pid)
             p["recent_rule34_ids"] = recent[-100:]
+            print(f"[rule34] sent post {pid} ({len(data)//1024} KB)")
             return True
         except Exception as e:
-            print(f"[rule34] try {attempt}/5 post {pid} fail: {e}")
+            print(f"[rule34] try {attempt}/8 post {pid} send error: {e}")
             continue
     return False
 

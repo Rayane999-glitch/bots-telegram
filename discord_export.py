@@ -49,51 +49,116 @@ def http_get(url: str, token: str):
         return None, str(e)
 
 
-def fetch_messages(token: str, channel_id: str, days: int):
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-    base   = f"https://discord.com/api/v10/channels/{channel_id}/messages"
+CHANNEL_TYPES = {
+    0: "TEXT", 1: "DM", 2: "VOICE", 3: "GROUP_DM",
+    4: "CATEGORY", 5: "ANNOUNCEMENT", 10: "ANNOUNCEMENT_THREAD",
+    11: "PUBLIC_THREAD", 12: "PRIVATE_THREAD", 13: "STAGE_VOICE",
+    14: "DIRECTORY", 15: "FORUM", 16: "MEDIA",
+}
+
+
+def validate_token(token: str):
+    status, data = http_get("https://discord.com/api/v10/users/@me", token)
+    if status == 200:
+        return f"{data.get('username','?')}#{data.get('discriminator','0')}"
+    return None
+
+
+def channel_info(token: str, channel_id: str):
+    status, data = http_get(f"https://discord.com/api/v10/channels/{channel_id}", token)
+    return status, data
+
+
+def fetch_messages_from_channel(token: str, channel_id: str, cutoff, label: str = ""):
+    base = f"https://discord.com/api/v10/channels/{channel_id}/messages"
     all_msgs = []
     before = None
-    page   = 0
-
+    page = 0
     while True:
         page += 1
         params = {"limit": "100"}
         if before:
             params["before"] = before
         url = f"{base}?{urllib.parse.urlencode(params)}"
-
         status, data = http_get(url, token)
-        if status == 401:
-            print("❌ Token Discord invalide ou expiré.")
-            print("   → Récupère un nouveau token : Discord web → F12 → Network → Authorization header")
-            sys.exit(1)
         if status == 403:
-            print("❌ Pas d'accès à ce channel.")
-            sys.exit(1)
+            print(f"  ⚠️  {label} : 403 (pas d'accès aux messages)")
+            return []
         if status != 200:
-            print(f"❌ Erreur {status} : {data[:200] if isinstance(data, str) else data}")
-            sys.exit(1)
-
+            print(f"  ⚠️  {label} : erreur {status}")
+            return all_msgs
         if not data:
             break
-
-        oldest_ts = data[-1]["timestamp"]
-        oldest_dt = datetime.fromisoformat(oldest_ts.replace("Z", "+00:00"))
+        oldest_dt = datetime.fromisoformat(data[-1]["timestamp"].replace("Z", "+00:00"))
         all_msgs.extend(data)
-        print(f"  Page {page} : {len(data)} msgs (oldest {oldest_ts[:10]}, total cumul {len(all_msgs)})")
-
+        if label:
+            print(f"  {label} p{page}: {len(data)} msgs (cumul {len(all_msgs)})")
         if oldest_dt < cutoff:
             break
         before = data[-1]["id"]
-        time.sleep(0.5)  # politesse rate limit Discord
+        time.sleep(0.4)
+    return [m for m in all_msgs if datetime.fromisoformat(m["timestamp"].replace("Z","+00:00")) >= cutoff]
 
-    # Filter par date
-    all_msgs = [
-        m for m in all_msgs
-        if datetime.fromisoformat(m["timestamp"].replace("Z", "+00:00")) >= cutoff
-    ]
-    return all_msgs
+
+def fetch_forum_threads(token: str, channel_id: str, guild_id: str):
+    """Forums/Media channels contain threads, not direct messages.
+    Returns list of thread IDs."""
+    thread_ids = []
+    # Active threads in the guild (filter by parent_id)
+    if guild_id:
+        status, data = http_get(f"https://discord.com/api/v10/guilds/{guild_id}/threads/active", token)
+        if status == 200:
+            for t in data.get("threads", []):
+                if str(t.get("parent_id")) == str(channel_id):
+                    thread_ids.append(t["id"])
+    # Archived public threads in the channel
+    status, data = http_get(f"https://discord.com/api/v10/channels/{channel_id}/threads/archived/public?limit=100", token)
+    if status == 200:
+        for t in data.get("threads", []):
+            thread_ids.append(t["id"])
+    return list(dict.fromkeys(thread_ids))  # dedupe, preserve order
+
+
+def fetch_messages(token: str, channel_id: str, days: int):
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+
+    # Sanity-check the channel exists and what it is
+    status, info = channel_info(token, channel_id)
+    if status == 404:
+        print("❌ Channel introuvable (404). Vérifie l'ID :")
+        print("   • Dans Discord, clic-droit DIRECTEMENT sur le nom du channel (sidebar)")
+        print("   • Pas un message, pas une catégorie, pas un serveur")
+        print("   • Doit faire ~19 chiffres et finir par un chiffre")
+        print(f"   • Ce que tu m'as donné : {channel_id}")
+        sys.exit(1)
+    if status == 403:
+        print(f"❌ Tu n'as pas la permission de voir ce channel ({channel_id}).")
+        sys.exit(1)
+    if status != 200:
+        print(f"❌ Erreur channel info {status} : {info}")
+        sys.exit(1)
+
+    ctype  = info.get("type", -1)
+    cname  = info.get("name") or "(sans nom)"
+    tlabel = CHANNEL_TYPES.get(ctype, f"TYPE_{ctype}")
+    print(f"📂 Channel trouvé : '{cname}' ({tlabel})")
+
+    if ctype in (15, 16):  # FORUM / MEDIA
+        guild_id = info.get("guild_id")
+        print(f"   → Type {tlabel} : récupération des threads…")
+        thread_ids = fetch_forum_threads(token, channel_id, guild_id)
+        print(f"   {len(thread_ids)} threads à scanner.")
+        all_msgs = []
+        for i, tid in enumerate(thread_ids, 1):
+            msgs = fetch_messages_from_channel(token, tid, cutoff, label=f"thread {i}/{len(thread_ids)}")
+            all_msgs.extend(msgs)
+        return all_msgs
+
+    if ctype not in (0, 5, 10, 11, 12):  # TEXT, ANNOUNCEMENT, THREADS
+        print(f"⚠️  Type {tlabel} non supporté pour les messages directs.")
+        sys.exit(1)
+
+    return fetch_messages_from_channel(token, channel_id, cutoff, label="page")
 
 
 def to_dce_format(messages):
@@ -139,6 +204,13 @@ def main():
     if not token or not channel:
         print("❌ Token et channel ID requis.")
         sys.exit(1)
+
+    print("\n🔐 Vérification du token…")
+    who = validate_token(token)
+    if not who:
+        print("❌ Token invalide. Récupère-le à nouveau depuis Discord web → F12 → Network → Authorization.")
+        sys.exit(1)
+    print(f"   ✅ Connecté en tant que {who}")
 
     print(f"\n📡 Récupération des {args.days} derniers jours du channel {channel}…")
     messages = fetch_messages(token, channel, args.days)

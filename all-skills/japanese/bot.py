@@ -30,8 +30,12 @@ GROQ_API_KEY     = os.getenv("GROQ_API_KEY")
 groq_client = Groq(api_key=GROQ_API_KEY)
 
 DIR          = os.path.dirname(__file__)
+# Use Railway volume if mounted, otherwise script dir (local dev)
+DATA_DIR     = os.getenv("RAILWAY_VOLUME_MOUNT_PATH") or DIR
+os.makedirs(DATA_DIR, exist_ok=True)
 VOCAB_FILE   = os.path.join(DIR, "vocabulary.json")
-PROGRESS_FILE = os.path.join(DIR, "progress.json")
+PROGRESS_FILE = os.path.join(DATA_DIR, "progress.json")
+TZ           = os.getenv("TZ", "Europe/Paris")
 
 # ── Rang & Paliers ───────────────────────────────────────────────────────────────
 
@@ -44,24 +48,24 @@ RANKS = [
 ]
 
 UNLOCKS = [
-    {"at": 50,  "feature": "phrases_completes", "msg": "🎉 *PALIER DÉBLOQUÉ !*\n旅人 → 学生\nTu débloque les leçons en *phrases complètes* !"},
-    {"at": 100, "feature": "mini_dialogues",    "msg": "🎊 *PALIER DÉBLOQUÉ !*\nTu débloque les *mini-dialogues* situationnels !"},
-    {"at": 200, "feature": "mode_immersion",    "msg": "🌊 *PALIER DÉBLOQUÉ !*\n*Mode Immersion* activé — je vais parfois te répondre en japonais !"},
-    {"at": 300, "feature": "traduction_inversee","msg": "🚀 *PALIER DÉBLOQUÉ !*\n*Traduction Inversée* — je parle japonais, tu réponds en français !"},
+    {"at": 50,  "feature": "phrases_completes", "msg": "🎉 PALIER DÉBLOQUÉ !\n旅人 → 学生\nTu débloqués les leçons en phrases complètes !"},
+    {"at": 100, "feature": "mini_dialogues",    "msg": "🎊 PALIER DÉBLOQUÉ !\nTu débloqués les mini-dialogues situationnels !"},
+    {"at": 200, "feature": "mode_immersion",    "msg": "🌊 PALIER DÉBLOQUÉ !\nMode Immersion activé — je vais parfois te répondre en japonais !"},
+    {"at": 300, "feature": "traduction_inversee","msg": "🚀 PALIER DÉBLOQUÉ !\nTraduction Inversée — je parle japonais, tu réponds en français !"},
 ]
 
 MILESTONES = {
-    10:  "🌱 *10 mots* — Premier pas solide !",
-    25:  "🌿 *25 mots* — Tu prends racine !",
-    50:  "⭐ *50 mots* — Nouveau rang : 学生 Gakusei !",
-    75:  "💫 *75 mots* — En pleine progression !",
-    100: "🔥 *100 mots* — Triple chiffres, respect !",
-    150: "⭐ *150 mots* — Nouveau rang : 友達 Tomodachi !",
-    200: "💎 *200 mots* — Tu es sérieux maintenant.",
-    250: "🌟 *250 mots* — Mi-chemin vers Résident !",
-    300: "⭐ *300 mots* — Nouveau rang : 住民 Jūmin !",
-    400: "🏔️ *400 mots* — Le sommet est proche.",
-    500: "⛩️ *500 mots* — 先輩 SENPAI ! Légendaire.",
+    10:  "🌱 10 mots — Premier pas solide !",
+    25:  "🌿 25 mots — Tu prends racine !",
+    50:  "⭐ 50 mots — Nouveau rang : 学生 Gakusei !",
+    75:  "💫 75 mots — En pleine progression !",
+    100: "🔥 100 mots — Triple chiffres, respect !",
+    150: "⭐ 150 mots — Nouveau rang : 友達 Tomodachi !",
+    200: "💎 200 mots — Tu es sérieux maintenant.",
+    250: "🌟 250 mots — Mi-chemin vers Résident !",
+    300: "⭐ 300 mots — Nouveau rang : 住民 Jūmin !",
+    400: "🏔️ 400 mots — Le sommet est proche.",
+    500: "⛩️ 500 mots — 先輩 SENPAI ! Légendaire.",
 }
 
 def get_rank(mastered: int) -> dict:
@@ -74,13 +78,18 @@ def get_rank(mastered: int) -> dict:
 
 def load_progress() -> dict:
     if os.path.exists(PROGRESS_FILE):
-        with open(PROGRESS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
+        try:
+            with open(PROGRESS_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, OSError) as e:
+            print(f"Erreur load_progress ({e}), réinitialisation")
     return _init_progress()
 
 def save_progress(p: dict):
-    with open(PROGRESS_FILE, "w", encoding="utf-8") as f:
+    tmp = PROGRESS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(p, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, PROGRESS_FILE)
 
 def _init_progress() -> dict:
     p = {
@@ -143,7 +152,6 @@ def select_words(p: dict, vocab: list, n: int = 5) -> list:
     today      = str(date.today())
     selected   = []
 
-    # 1. Priorité (mots injectés)
     for romaji in priority:
         if len(selected) >= n:
             break
@@ -152,7 +160,6 @@ def select_words(p: dict, vocab: list, n: int = 5) -> list:
             selected.append(w)
     p["priority_queue"] = [r for r in priority if r not in [s["romaji"] for s in selected]]
 
-    # 2. Mots en retard de révision
     due = [
         v for v in vocab
         if v["romaji"] in words_data
@@ -166,7 +173,6 @@ def select_words(p: dict, vocab: list, n: int = 5) -> list:
             break
         selected.append(w)
 
-    # 3. Nouveaux mots jamais vus
     unseen = [v for v in vocab if v["romaji"] not in words_data and v not in selected]
     random.shuffle(unseen)
     for w in unseen:
@@ -237,7 +243,7 @@ def update_streak(p: dict) -> bool:
     p["last_lesson_date"] = today
     return True
 
-def check_unlocks(p: dict, old: int, new: int) -> list[str]:
+def check_unlocks(p: dict, old: int, new: int) -> list:
     msgs = []
     unlocked = p.setdefault("unlocked_features", [])
     for u in UNLOCKS:
@@ -248,6 +254,25 @@ def check_unlocks(p: dict, old: int, new: int) -> list[str]:
         if old < milestone <= new:
             msgs.append(text)
     return msgs
+
+# ── Telegram helpers ──────────────────────────────────────────────────────────────
+
+async def safe_send(target, text: str, parse_mode: str = "Markdown"):
+    """Send with Markdown, fallback to plain text if parse fails."""
+    try:
+        if hasattr(target, "reply_text"):
+            await target.reply_text(text, parse_mode=parse_mode)
+        else:
+            await target.send_message(chat_id=TELEGRAM_CHAT_ID, text=text, parse_mode=parse_mode)
+    except Exception:
+        clean = text.replace("*", "").replace("_", "").replace("`", "")
+        try:
+            if hasattr(target, "reply_text"):
+                await target.reply_text(clean)
+            else:
+                await target.send_message(chat_id=TELEGRAM_CHAT_ID, text=clean)
+        except Exception as e:
+            print(f"safe_send fallback error: {e}")
 
 # ── Groq ─────────────────────────────────────────────────────────────────────────
 
@@ -273,30 +298,30 @@ def generate_lesson(words: list, p: dict, quiz_summary: str = None) -> str:
     if "mini_dialogues" in features:
         extras += "\n- Ajoute un MINI-DIALOGUE de 2 répliques utilisant un des mots"
 
-    quiz_section = f"\n\n---\n📝 *Quiz d'hier :* {quiz_summary}" if quiz_summary else "\n\n---\n📝 *Premier jour — pas de quiz hier !*"
+    quiz_section = f"\n\n---\nQuiz d'hier : {quiz_summary}" if quiz_summary else "\n\n---\nPremier jour — pas de quiz hier !"
 
     prompt = f"""Génère une leçon de japonais pour ces mots : {words_str}
 
-RÈGLES :
+RÈGLES STRICTES :
 - Romaji + Hiragana/Katakana uniquement (JAMAIS de Kanji)
 - Si le romaji fourni est incorrect, corrige-le silencieusement
-- Si la traduction française est inexacte ou incomplète, corrige-la silencieusement et affiche la version correcte
-- Si le mot a des nuances importantes (registre, contexte, dialecte), mentionne-les brièvement
-- Format Telegram : gras avec *, italique avec _
+- Si la traduction française est inexacte, corrige-la silencieusement
 - Tout en français sauf le japonais
-- Concis, optimisé pour mobile{extras}
+- Concis, optimisé pour mobile
+- N'utilise PAS de formatage Markdown complexe (évite les * et _ dans les mots japonais)
+- Pour le gras utilise * seulement autour de mots entiers sans espaces intérieurs{extras}
 
 Pour CHAQUE mot, ce format exact :
-*1.* *MOT* (hiragana) — traduction
-🧠 Astuce : association mémo mémorable et drôle
-📝 phrase exemple en hiragana (romaji) = traduction française
-🔄 [VERBES SEULEMENT : forme present / negatif / passe]
+*1.* MOT (hiragana) — traduction
+Astuce : association mémo mémorable et drôle
+Exemple : phrase en hiragana (romaji) = traduction française
+[VERBES SEULEMENT : présent / négatif / passé]
 
 {quiz_section}"""
 
-    return ask_groq(prompt, "Tu es un prof de japonais expert et motivant. Précis, concis, jamais de kanji.")
+    return ask_groq(prompt, "Tu es un prof de japonais expert et motivant. Précis, concis, jamais de kanji. Évite le Markdown complexe.")
 
-def generate_midday_question(p: dict, vocab: list) -> tuple[str, str]:
+def generate_midday_question(p: dict, vocab: list) -> tuple:
     words_data = p.get("words", {})
     candidates = [v for v in vocab if v["romaji"] in words_data and words_data[v["romaji"]].get("status") == "learning"]
     if not candidates:
@@ -304,9 +329,9 @@ def generate_midday_question(p: dict, vocab: list) -> tuple[str, str]:
     word = random.choice(candidates)
     direction = random.choice(["fr_to_jp", "jp_to_fr"])
     if direction == "fr_to_jp":
-        q = f"⚡ *Micro-quiz 14h*\n\n🇫🇷 → 🇯🇵  Comment dit-on *{word['french']}* en japonais ?\n_(romaji ou hiragana)_"
+        q = f"Micro-quiz 14h\n\nComment dit-on {word['french']} en japonais ?\n(romaji ou hiragana)"
     else:
-        q = f"⚡ *Micro-quiz 14h*\n\n🇯🇵 → 🇫🇷  Que signifie *{word['romaji']}* ?"
+        q = f"Micro-quiz 14h\n\nQue signifie {word['romaji']} ?"
     return q, word["romaji"], word["french"], direction
 
 def generate_sunday_recap(p: dict) -> str:
@@ -326,7 +351,7 @@ def generate_sunday_recap(p: dict) -> str:
 - Meilleur mot : {stats.get('best_word', 'N/A')}
 - À retravailler : {stats.get('worst_word', 'N/A')}
 
-Format Telegram, émojis, motivant, 120 mots max.""",
+Format simple, émojis, motivant, 120 mots max. Évite le Markdown complexe.""",
         "Tu es un coach positif et direct."
     )
 
@@ -349,21 +374,27 @@ def quiz_question_text(session: dict) -> str:
     n   = session["index"] + 1
     tot = len(session["questions"])
     if q["direction"] == "fr_to_jp":
-        return f"❓ *{n}/{tot}* — 🇫🇷→🇯🇵\nComment dit-on *{q['french']}* en japonais ?\n_(romaji ou hiragana)_"
+        return f"Question {n}/{tot} — FR vers JP\nComment dit-on {q['french']} en japonais ?\n(romaji ou hiragana)"
     else:
-        return f"❓ *{n}/{tot}* — 🇯🇵→🇫🇷\nQue signifie *{q['romaji']}* ?"
+        return f"Question {n}/{tot} — JP vers FR\nQue signifie {q['romaji']} ?"
 
-def quiz_check(session: dict, answer: str, p: dict) -> tuple[bool, str]:
+def quiz_check(session: dict, answer: str, p: dict) -> tuple:
     q   = session["questions"][session["index"]]
     ans = answer.strip().lower()
 
     if q["direction"] == "fr_to_jp":
         correct_ans = q["romaji"].lower()
-        # Accept partial match for long romaji
         ok = ans == correct_ans or (len(ans) >= 3 and (ans in correct_ans or correct_ans in ans))
     else:
         correct_ans = q["french"].lower()
-        ok = any(part.strip() in ans or ans in part.strip() for part in correct_ans.split("/"))
+        ok = False
+        for part in correct_ans.split("/"):
+            p_norm = part.strip()
+            if not p_norm or len(ans) < 2:
+                continue
+            if ans == p_norm or (len(ans) >= 3 and len(p_norm) >= 3 and (ans in p_norm or p_norm in ans)):
+                ok = True
+                break
 
     session["correct"] += ok
     if not ok:
@@ -372,23 +403,23 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple[bool, str]:
     update_after_quiz(p, q["romaji"], ok)
 
     if q["direction"] == "fr_to_jp":
-        fb = f"✅ *Correct !* _{q['romaji']}_ = {q['french']}" if ok else f"❌ *Raté* — *{q['french']}* = _{q['romaji']}_"
+        fb = f"Correct ! {q['romaji']} = {q['french']}" if ok else f"Raté — {q['french']} = {q['romaji']}"
     else:
-        fb = f"✅ *Correct !* _{q['romaji']}_ = {q['french']}" if ok else f"❌ *Raté* — *{q['romaji']}* = _{q['french']}_"
+        fb = f"Correct ! {q['romaji']} = {q['french']}" if ok else f"Raté — {q['romaji']} = {q['french']}"
 
-    return ok, fb
+    prefix = "✅" if ok else "❌"
+    return ok, f"{prefix} {fb}"
 
 # ── Command handlers ─────────────────────────────────────────────────────────────
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
-        "🎌 *Sensei — Japonais*\n\n"
+    await safe_send(update.message,
+        "🎌 Sensei — Japonais\n\n"
         "/japonais — leçon du jour\n"
         "/quiz — quiz rapide\n"
         "/nouveau romaji : traduction — mot prioritaire\n"
         "/connu — marquer comme acquis\n"
-        "/rang — ton rang & stats",
-        parse_mode="Markdown"
+        "/rang — ton rang et stats"
     )
 
 async def cmd_japonais(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -400,9 +431,8 @@ async def cmd_japonais(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     streak_ok = update_streak(p)
     if not streak_ok:
-        await update.message.reply_text("💔 Streak perdu… mais on repart ! 🔥 1 jour", parse_mode="Markdown")
+        await safe_send(update.message, "💔 Streak perdu… mais on repart ! 🔥 1 jour")
 
-    # Sélection des mots du jour
     if p.get("today_lesson_done") and p.get("today_words") and p.get("last_lesson_date") == str(date.today()):
         today_words = [v for v in vocab if v["romaji"] in p["today_words"]]
     else:
@@ -412,28 +442,27 @@ async def cmd_japonais(update: Update, context: ContextTypes.DEFAULT_TYPE):
         p["today_words"] = [w["romaji"] for w in today_words]
         mark_seen(p, today_words)
 
-        old_mastered = count_mastered(p)
-        new_mastered = old_mastered  # pas encore de quiz aujourd'hui
         p["weekly_stats"].setdefault("words_learned", 0)
         p["weekly_stats"]["words_learned"] += len([w for w in today_words if p["words"].get(w["romaji"], {}).get("total_correct", 0) == 0])
 
-    await update.message.reply_text(f"{stats_line(p)}\n\n⏳ Génération de ta leçon...", parse_mode="Markdown")
+    await safe_send(update.message, f"{stats_line(p)}\n\nGeneration de ta leçon...")
 
     lesson = generate_lesson(today_words, p, p.get("last_quiz_results"))
-    await update.message.reply_text(lesson, parse_mode="Markdown")
+    await safe_send(update.message, lesson)
 
     p["today_lesson_done"] = True
 
-    # Quiz sur les mots d'hier
     prev = [v for v in vocab if v["romaji"] in p.get("prev_lesson_words", [])]
     if prev:
         await asyncio.sleep(1)
-        await update.message.reply_text("📝 *Quiz sur les mots d'hier !*", parse_mode="Markdown")
+        await safe_send(update.message, "📝 Quiz sur les mots d'hier !")
         await asyncio.sleep(0.5)
         session = quiz_start(update.effective_chat.id, prev)
-        await update.message.reply_text(quiz_question_text(session), parse_mode="Markdown")
+        # Update prev_lesson_words to today's words now that quiz on old words is starting
+        p["prev_lesson_words"] = p["today_words"][:]
+        await safe_send(update.message, quiz_question_text(session))
     else:
-        await update.message.reply_text("📝 *Pas de quiz aujourd'hui* — première leçon !\nReviens demain pour être testé. 💪", parse_mode="Markdown")
+        await safe_send(update.message, "📝 Pas de quiz aujourd'hui — première leçon !\nReviens demain pour être testé. 💪")
         p["prev_lesson_words"] = p["today_words"][:]
 
     save_progress(p)
@@ -447,14 +476,14 @@ async def cmd_quiz(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     learning = [v for v in vocab if v["romaji"] in p.get("words", {}) and p["words"][v["romaji"]].get("status") == "learning"]
     if not learning:
-        await update.message.reply_text("Fais d'abord /japonais pour avoir des mots à réviser !", parse_mode="Markdown")
+        await safe_send(update.message, "Fais d'abord /japonais pour avoir des mots à réviser !")
         return
 
     words = random.sample(learning, min(10, len(learning)))
     session = quiz_start(update.effective_chat.id, words)
-    await update.message.reply_text(f"🎯 *Quiz — {len(words)} mots*\nC'est parti !", parse_mode="Markdown")
+    await safe_send(update.message, f"🎯 Quiz — {len(words)} mots\nC'est parti !")
     await asyncio.sleep(0.4)
-    await update.message.reply_text(quiz_question_text(session), parse_mode="Markdown")
+    await safe_send(update.message, quiz_question_text(session))
     save_progress(p)
 
 async def cmd_nouveau(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -463,7 +492,7 @@ async def cmd_nouveau(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     text = " ".join(context.args) if context.args else ""
     if ":" not in text:
-        await update.message.reply_text("Format : `/nouveau romaji : traduction`\nEx: `/nouveau neko : chat`", parse_mode="Markdown")
+        await safe_send(update.message, "Format : /nouveau romaji : traduction\nEx: /nouveau neko : chat")
         return
 
     parts  = text.split(":", 1)
@@ -482,7 +511,7 @@ async def cmd_nouveau(update: Update, context: ContextTypes.DEFAULT_TYPE):
         q.insert(0, romaji)
     save_progress(p)
 
-    await update.message.reply_text(f"✅ *{romaji}* ({french}) en priorité !\nApparaîtra dans ta prochaine leçon. 🎯", parse_mode="Markdown")
+    await safe_send(update.message, f"✅ {romaji} ({french}) en priorité !\nApparaîtra dans ta prochaine leçon. 🎯")
 
 async def cmd_connu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
@@ -492,7 +521,7 @@ async def cmd_connu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     today_words = p.get("today_words", [])
 
     if not today_words:
-        await update.message.reply_text("Fais d'abord /japonais pour avoir des mots à marquer.", parse_mode="Markdown")
+        await safe_send(update.message, "Fais d'abord /japonais pour avoir des mots à marquer.")
         return
 
     vocab = load_vocab()
@@ -500,11 +529,10 @@ async def cmd_connu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     for i, romaji in enumerate(today_words):
         w = next((v for v in vocab if v["romaji"] == romaji), None)
         if w:
-            lines += f"{i+1}. _{romaji}_ = {w['french']}\n"
+            lines += f"{i+1}. {romaji} = {w['french']}\n"
 
-    await update.message.reply_text(
-        f"📋 *Mots d'aujourd'hui :*\n\n{lines}\nRéponds avec les numéros à marquer comme acquis (ex: `1 3`)\nOu tape `tout` pour tous.",
-        parse_mode="Markdown"
+    await safe_send(update.message,
+        f"Mots d'aujourd'hui :\n\n{lines}\nRéponds avec les numéros à marquer comme acquis (ex: 1 3)\nOu tape tout pour tous."
     )
     p["awaiting_connu"] = True
     save_progress(p)
@@ -520,33 +548,35 @@ async def cmd_rang(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     idx       = next(i for i, r in enumerate(RANKS) if r["romaji"] == rank["romaji"])
     next_rank = RANKS[idx + 1] if idx < len(RANKS) - 1 else None
-    next_line = f"\n📈 Prochain rang : {next_rank['emoji']} *{next_rank['romaji']}* dans *{next_rank['min'] - mastered}* mots" if next_rank else "\n🏆 Rang maximum atteint !"
+    next_line = f"Prochain rang : {next_rank['emoji']} {next_rank['romaji']} dans {next_rank['min'] - mastered} mots" if next_rank else "Rang maximum atteint !"
 
     feats = p.get("unlocked_features", [])
     feat_lines = ""
-    if "phrases_completes"   in feats: feat_lines += "✅ Phrases complètes\n"
-    if "mini_dialogues"      in feats: feat_lines += "✅ Mini-dialogues\n"
-    if "mode_immersion"      in feats: feat_lines += "✅ Mode Immersion\n"
-    if "traduction_inversee" in feats: feat_lines += "✅ Traduction Inversée\n"
+    if "phrases_completes"   in feats: feat_lines += "Phrases complètes\n"
+    if "mini_dialogues"      in feats: feat_lines += "Mini-dialogues\n"
+    if "mode_immersion"      in feats: feat_lines += "Mode Immersion\n"
+    if "traduction_inversee" in feats: feat_lines += "Traduction Inversée\n"
 
-    await update.message.reply_text(
-        f"{rank['emoji']} *{rank['kanji']}* — {rank['romaji']}\n_{rank['title']}_\n\n"
-        f"🟢 Maîtrisés : *{mastered}*\n"
-        f"🟡 En cours : *{learning}*\n"
-        f"🔥 Streak : *{p.get('streak', 0)} jours*\n"
-        f"{next_line}\n\n"
-        f"{'🔓 *Débloqué :*' + chr(10) + feat_lines if feat_lines else ''}",
-        parse_mode="Markdown"
+    msg = (
+        f"{rank['emoji']} {rank['kanji']} — {rank['romaji']}\n{rank['title']}\n\n"
+        f"Maîtrisés : {mastered}\n"
+        f"En cours : {learning}\n"
+        f"Streak : {p.get('streak', 0)} jours\n"
+        f"{next_line}"
     )
+    if feat_lines:
+        msg += f"\n\nDébloqué :\n{feat_lines}"
+
+    await safe_send(update.message, msg)
 
 # ── Message handler ───────────────────────────────────────────────────────────────
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
-        await update.message.reply_text("⛔ Non autorisé.")
+    if not update.message or not update.message.text:
         return
 
-    if not update.message or not update.message.text:
+    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+        await update.message.reply_text("Non autorisé.")
         return
 
     chat_id = update.effective_chat.id
@@ -559,7 +589,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         old_mastered = count_mastered(p)
         ok, feedback = quiz_check(session, text, p)
         session["index"] += 1
-        await update.message.reply_text(feedback, parse_mode="Markdown")
+        await safe_send(update.message, feedback)
 
         if session["index"] >= len(session["questions"]):
             session["active"] = False
@@ -574,55 +604,77 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             unlock_msgs   = check_unlocks(p, old_mastered, new_mastered)
 
             emoji = "🏆" if score_pct >= 80 else ("👍" if score_pct >= 60 else "💪")
-            msg   = "Excellent !" if score_pct >= 80 else ("Bien joué !" if score_pct >= 60 else "Continue, ça vient !")
+            msg_txt = "Excellent !" if score_pct >= 80 else ("Bien joué !" if score_pct >= 60 else "Continue, ça vient !")
 
             result = (
-                f"{emoji} *Quiz terminé !*\n\n"
-                f"Score : *{session['correct']}/{total}* ({score_pct}%)\n{msg}"
+                f"{emoji} Quiz terminé !\n\n"
+                f"Score : {session['correct']}/{total} ({score_pct}%)\n{msg_txt}"
             )
             if session["wrong"]:
-                result += f"\n\n🔴 À revoir : _{', '.join(session['wrong'])}_"
+                result += f"\n\nA revoir : {', '.join(session['wrong'])}"
 
             p["last_quiz_results"] = f"Score {score_pct}% ({session['correct']}/{total}) — Raté: {', '.join(session['wrong']) if session['wrong'] else 'aucun'}"
-            p["prev_lesson_words"] = p.get("today_words", [])[:]
 
-            await update.message.reply_text(result, parse_mode="Markdown")
+            await safe_send(update.message, result)
 
             for umsg in unlock_msgs:
                 await asyncio.sleep(0.5)
-                await update.message.reply_text(umsg, parse_mode="Markdown")
+                await safe_send(update.message, umsg)
 
-            # Production practice
             if session["questions"]:
                 vocab = load_vocab()
                 sample_romaji = session["questions"][0]["romaji"]
                 sample_word   = next((v for v in vocab if v["romaji"] == sample_romaji), None)
                 if sample_word:
                     await asyncio.sleep(1)
-                    await update.message.reply_text(
-                        f"✍️ *Pratique de production*\n\nFais une phrase en japonais avec *{sample_romaji}* ({sample_word['french']})\n_(Approximatif c'est ok, je corrige !)_",
-                        parse_mode="Markdown"
+                    await safe_send(update.message,
+                        f"Pratique de production\n\nFais une phrase en japonais avec {sample_romaji} ({sample_word['french']})\n(Approximatif c'est ok, je corrige !)"
                     )
                     p["awaiting_production"] = sample_romaji
         else:
             await asyncio.sleep(0.3)
-            await update.message.reply_text(quiz_question_text(session), parse_mode="Markdown")
+            await safe_send(update.message, quiz_question_text(session))
 
         save_progress(p)
         return
 
     # ── Micro-quiz 14h ──
     if p.get("midday_expected"):
-        expected_romaji = p["midday_expected"]
+        midday = p["midday_expected"]
         p["midday_expected"] = None
+
+        # Support both old format (string) and new format (dict with direction)
+        if isinstance(midday, dict):
+            expected_romaji = midday["romaji"]
+            expected_french = midday["french"]
+            direction       = midday["direction"]
+        else:
+            expected_romaji = midday
+            expected_french = None
+            direction       = "fr_to_jp"
+
         vocab = load_vocab()
         word  = next((v for v in vocab if v["romaji"] == expected_romaji), None)
         if word:
-            ans    = text.strip().lower()
-            ok     = ans == expected_romaji.lower() or (len(ans) >= 3 and ans in expected_romaji.lower()) or (word["french"].lower() in ans)
+            ans = text.strip().lower()
+            if direction == "fr_to_jp":
+                er = expected_romaji.lower()
+                ok = ans == er or (len(ans) >= 3 and (ans in er or er in ans))
+            else:
+                correct = (expected_french or word["french"]).lower()
+                ok = False
+                for part in correct.split("/"):
+                    p_norm = part.strip()
+                    if not p_norm or len(ans) < 2:
+                        continue
+                    if ans == p_norm or (len(ans) >= 3 and len(p_norm) >= 3 and (ans in p_norm or p_norm in ans)):
+                        ok = True
+                        break
+
             update_after_quiz(p, expected_romaji, ok)
-            fb = f"✅ *Correct !* _{expected_romaji}_ = {word['french']}" if ok else f"❌ *Raté* — _{expected_romaji}_ = {word['french']}"
-            await update.message.reply_text(fb, parse_mode="Markdown")
+            prefix = "✅" if ok else "❌"
+            fb = f"{prefix} Correct ! {expected_romaji} = {word['french']}" if ok else f"{prefix} Raté — {expected_romaji} = {word['french']}"
+            await safe_send(update.message, fb)
             save_progress(p)
             return
 
@@ -648,9 +700,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         new_mastered = count_mastered(p)
         unlock_msgs  = check_unlocks(p, old_mastered, new_mastered)
         save_progress(p)
-        await update.message.reply_text(f"✅ *{count}* mot(s) marqué(s) comme acquis !", parse_mode="Markdown")
+        await safe_send(update.message, f"✅ {count} mot(s) marqué(s) comme acquis !")
         for umsg in unlock_msgs:
-            await update.message.reply_text(umsg, parse_mode="Markdown")
+            await safe_send(update.message, umsg)
         return
 
     # ── Production practice ──
@@ -659,18 +711,18 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         p["awaiting_production"] = None
         save_progress(p)
         correction = ask_groq(
-            f"L'apprenant a essayé une phrase avec '{romaji}' : '{text}'\nCorrige gentiment, montre la version correcte en romaji + hiragana, encourage en 3 lignes max.",
+            f"L'apprenant a essayé une phrase avec '{romaji}' : '{text}'\nCorrige gentiment, montre la version correcte en romaji + hiragana, encourage en 3 lignes max. Évite le Markdown complexe.",
             "Prof de japonais bienveillant. Court, positif, précis."
         )
-        await update.message.reply_text(correction, parse_mode="Markdown")
+        await safe_send(update.message, correction)
         return
 
     # ── Question japonais libre ──
     save_progress(p)
     await update.message.reply_text("⏳")
-    resp = ask_groq(text, "Tu es un prof de japonais. Réponds en français, concis, jamais de kanji, utilise romaji + hiragana.")
+    resp = ask_groq(text, "Tu es un prof de japonais. Réponds en français, concis, jamais de kanji, utilise romaji + hiragana. Évite le Markdown complexe.")
     for chunk in [resp[i:i+4000] for i in range(0, len(resp), 4000)]:
-        await update.message.reply_text(chunk, parse_mode="Markdown")
+        await safe_send(update.message, chunk)
 
 # ── Scheduled ────────────────────────────────────────────────────────────────────
 
@@ -692,13 +744,15 @@ async def push_morning_lesson(bot: Bot):
         mark_seen(p, words)
 
         lesson = generate_lesson(words, p, p.get("last_quiz_results"))
-        await bot.send_message(chat_id=TELEGRAM_CHAT_ID, text=f"{stats_line(p)}\n\n{lesson}", parse_mode="Markdown")
+        await safe_send(bot, f"{stats_line(p)}\n\n{lesson}")
 
         prev = [v for v in vocab if v["romaji"] in p.get("prev_lesson_words", [])]
         if prev:
             session = quiz_start(int(TELEGRAM_CHAT_ID), prev)
-            await bot.send_message(chat_id=TELEGRAM_CHAT_ID, text=f"📝 *Quiz du matin !*\n\n{quiz_question_text(session)}", parse_mode="Markdown")
+            await safe_send(bot, f"Quiz du matin !\n\n{quiz_question_text(session)}")
 
+        # Update prev_lesson_words to today's words so tomorrow's quiz uses today's words
+        p["prev_lesson_words"] = p["today_words"][:]
         p["today_lesson_done"] = True
         save_progress(p)
     except Exception as e:
@@ -712,9 +766,10 @@ async def push_midday_quiz(bot: Bot):
             return
 
         q, romaji, french, direction = generate_midday_question(p, vocab)
-        p["midday_expected"] = romaji
+        # Save full midday context so answer check knows the direction
+        p["midday_expected"] = {"romaji": romaji, "french": french, "direction": direction}
         save_progress(p)
-        await bot.send_message(chat_id=TELEGRAM_CHAT_ID, text=q, parse_mode="Markdown")
+        await safe_send(bot, q)
     except Exception as e:
         print(f"Erreur midday: {e}")
 
@@ -734,10 +789,8 @@ async def push_saturday_boss(bot: Bot):
 
         mastered = count_mastered(p)
         rank     = get_rank(mastered)
-        await bot.send_message(
-            chat_id=TELEGRAM_CHAT_ID,
-            text=f"⚔️ *BOSS DU SAMEDI*\n\n{rank['emoji']} {rank['romaji']} — {len(words)} mots\n>70% = progression de rang 🎯\n\nC'est parti !\n\n{quiz_question_text(session)}",
-            parse_mode="Markdown"
+        await safe_send(bot,
+            f"BOSS DU SAMEDI ⚔️\n\n{rank['emoji']} {rank['romaji']} — {len(words)} mots\n>70% = progression de rang\n\nC'est parti !\n\n{quiz_question_text(session)}"
         )
         p["saturday_boss_active"] = True
         save_progress(p)
@@ -753,10 +806,8 @@ async def push_sunday_recap(bot: Bot):
         mastered = count_mastered(p)
         rank   = get_rank(mastered)
 
-        await bot.send_message(
-            chat_id=TELEGRAM_CHAT_ID,
-            text=f"📊 *Récap de la semaine*\n{rank['emoji']} {rank['romaji']}\n\n{recap}",
-            parse_mode="Markdown"
+        await safe_send(bot,
+            f"Récap de la semaine 📊\n{rank['emoji']} {rank['romaji']}\n\n{recap}"
         )
 
         p["weekly_stats"] = {
@@ -778,7 +829,6 @@ def main():
         if not var:
             raise ValueError(f"{name} manquant dans .env")
 
-    asyncio.set_event_loop(asyncio.new_event_loop())
     app = Application.builder().token(TELEGRAM_TOKEN).build()
 
     app.add_handler(CommandHandler("start",    cmd_start))
@@ -792,7 +842,7 @@ def main():
     p           = load_progress()
     lesson_hour = p.get("lesson_hour", 8)
 
-    scheduler = AsyncIOScheduler()
+    scheduler = AsyncIOScheduler(timezone=TZ)
     scheduler.add_job(push_morning_lesson, "cron", hour=lesson_hour, minute=0, args=[app.bot])
     scheduler.add_job(push_midday_quiz,    "cron", hour=14,          minute=0, args=[app.bot])
     scheduler.add_job(push_saturday_boss,  "cron", hour=9,           minute=0, args=[app.bot])
@@ -800,7 +850,7 @@ def main():
 
     async def on_startup(application):
         scheduler.start()
-        print(f"🎌 Sensei démarré — Leçon {lesson_hour}h | Micro-quiz 14h | Boss samedi 9h | Récap dimanche 20h")
+        print(f"Sensei démarré (TZ={TZ}) — Leçon {lesson_hour}h | Micro-quiz 14h | Boss samedi 9h | Récap dimanche 20h | Data: {DATA_DIR}")
 
     app.post_init = on_startup
     app.run_polling(allowed_updates=Update.ALL_TYPES)

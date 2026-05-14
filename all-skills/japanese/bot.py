@@ -12,9 +12,10 @@ import httpx
 from datetime import datetime, date, timedelta
 from difflib import SequenceMatcher
 from dotenv import load_dotenv
-from telegram import Update, Bot
+from telegram import Update, Bot, InputMediaPhoto
 from telegram.constants import ChatAction
 from telegram.error import Conflict, NetworkError
+import html as _html
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -470,64 +471,136 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple:
 
 # ── Reward photos ────────────────────────────────────────────────────────────────
 
-async def _fetch_discord_image_urls(limit: int = 100) -> list:
-    token   = os.getenv("DISCORD_BOT_TOKEN")
-    channel = os.getenv("DISCORD_CHANNEL_ID")
-    if not token or not channel:
-        return []
+_REDDIT_UA = "Sensei-Bot/1.0 (Telegram learning bot)"
+_IMG_EXTS  = (".jpg", ".jpeg", ".png", ".webp", ".gif")
+
+async def _reddit_fetch_top(subreddit: str, time_range: str = "week", limit: int = 25) -> list:
+    url = f"https://www.reddit.com/r/{subreddit}/top.json?t={time_range}&limit={limit}&raw_json=1"
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.get(
-                f"https://discord.com/api/v10/channels/{channel}/messages?limit={limit}",
-                headers={"Authorization": f"Bot {token}"},
-            )
+        async with httpx.AsyncClient(timeout=15, headers={"User-Agent": _REDDIT_UA}) as client:
+            r = await client.get(url)
             if r.status_code != 200:
-                print(f"Discord API {r.status_code}: {r.text[:200]}")
+                print(f"Reddit r/{subreddit} {r.status_code}")
                 return []
-            urls = []
-            for m in r.json():
-                for a in m.get("attachments", []):
-                    if a.get("content_type", "").startswith("image/"):
-                        urls.append(a["url"])
-            return urls
+            return r.json().get("data", {}).get("children", [])
     except Exception as e:
-        print(f"Discord fetch error: {e}")
+        print(f"Reddit fetch error: {e}")
         return []
 
-async def get_reward_photo(p: dict):
+def _reddit_extract_post(post: dict):
+    """Return dict with id, urls, title, score, permalink. Skips non-image posts."""
+    d = post.get("data", {}) or {}
+    urls = []
+    direct = d.get("url") or ""
+    if d.get("post_hint") == "image" or direct.lower().split("?")[0].endswith(_IMG_EXTS):
+        urls.append(direct)
+    if d.get("is_gallery") and d.get("media_metadata"):
+        for g in d.get("gallery_data", {}).get("items", []):
+            mid  = g.get("media_id")
+            meta = (d["media_metadata"] or {}).get(mid) or {}
+            if meta.get("status") != "valid":
+                continue
+            u = (meta.get("s") or {}).get("u") or (meta.get("s") or {}).get("gif") or ""
+            if u:
+                urls.append(_html.unescape(u))
+    return {
+        "id": d.get("id"),
+        "urls": urls,
+        "title": d.get("title", "") or "",
+        "score": d.get("score", 0) or 0,
+        "permalink": f"https://reddit.com{d.get('permalink','')}",
+        "over_18": bool(d.get("over_18")),
+    }
+
+async def _send_reddit_reward(bot, chat_id: int, p: dict) -> bool:
+    subs_raw = os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT") or ""
+    subs = [s.strip().lstrip("r/") for s in subs_raw.replace(",", " ").split() if s.strip()]
+    if not subs:
+        return False
+    allow_nsfw  = os.getenv("REWARD_NSFW", "0") == "1"
+    time_range  = os.getenv("REWARD_TIME_RANGE", "week")
+    sub = random.choice(subs)
+    posts = await _reddit_fetch_top(sub, time_range=time_range, limit=25)
+    if not posts:
+        return False
+    seen = set(p.get("recent_reddit_post_ids", []))
+    candidates = []
+    for post in posts:
+        info = _reddit_extract_post(post)
+        if not info["urls"]:
+            continue
+        if info["over_18"] and not allow_nsfw:
+            continue
+        if info["id"] in seen:
+            continue
+        candidates.append(info)
+    if not candidates:
+        # Tous déjà vus → on accepte les vus, on relance
+        for post in posts:
+            info = _reddit_extract_post(post)
+            if info["urls"] and (allow_nsfw or not info["over_18"]):
+                candidates.append(info)
+    if not candidates:
+        return False
+    pick = random.choice(candidates)
+    title_short = pick["title"][:120] + ("…" if len(pick["title"]) > 120 else "")
+    caption = f"🎁 Top de r/{sub} (semaine)\n{title_short}\n⬆️ {pick['score']} upvotes"
+
+    try:
+        urls = pick["urls"][:10]  # Telegram media_group cap
+        if len(urls) > 1:
+            media = [InputMediaPhoto(media=u) for u in urls]
+            media[0] = InputMediaPhoto(media=urls[0], caption=caption)
+            await bot.send_media_group(chat_id=chat_id, media=media)
+        else:
+            await bot.send_photo(chat_id=chat_id, photo=urls[0], caption=caption)
+    except Exception as e:
+        print(f"Reddit reward send error: {e}")
+        return False
+
+    recent = p.setdefault("recent_reddit_post_ids", [])
+    recent.append(pick["id"])
+    p["recent_reddit_post_ids"] = recent[-100:]
+    return True
+
+async def _send_pool_reward(bot, chat_id: int, p: dict) -> bool:
     pool   = p.get("reward_photos", [])
     recent = p.get("recent_reward_photos", [])
-    if pool:
-        available = [x for x in pool if x not in recent] or pool
-        choice = random.choice(available)
-        recent.append(choice)
-        p["recent_reward_photos"] = recent[-10:]
-        return choice
-    urls = await _fetch_discord_image_urls()
-    if urls:
-        return random.choice(urls)
-    return None
-
-async def maybe_send_reward(bot, chat_id: int):
-    p = load_progress()
-    today = str(date.today())
-    if p.get("last_reward_date") == today:
-        return
-    if not p.get("today_lesson_done"):
-        return
-    photo = await get_reward_photo(p)
-    if not photo:
-        return
+    if not pool:
+        return False
+    available = [x for x in pool if x not in recent] or pool
+    choice = random.choice(available)
     try:
         await bot.send_photo(
             chat_id=chat_id,
-            photo=photo,
-            caption="🎁 Bravo ! Leçon + quiz du jour bouclés — récompense 🎌",
+            photo=choice,
+            caption="🎁 Bravo ! Leçon + quiz du jour bouclés 🎌",
         )
+        recent.append(choice)
+        p["recent_reward_photos"] = recent[-10:]
+        return True
+    except Exception as e:
+        print(f"Pool reward send error: {e}")
+        return False
+
+async def maybe_send_reward(bot, chat_id: int, force: bool = False):
+    p = load_progress()
+    today = str(date.today())
+    if not force:
+        if p.get("last_reward_date") == today:
+            return
+        if not p.get("today_lesson_done"):
+            return
+
+    # 1) Reddit live (préféré si configuré)
+    sent = await _send_reddit_reward(bot, chat_id, p)
+    # 2) Fallback : pool perso (file_ids depuis /photo ou /import)
+    if not sent:
+        sent = await _send_pool_reward(bot, chat_id, p)
+
+    if sent:
         p["last_reward_date"] = today
         save_progress(p)
-    except Exception as e:
-        print(f"Reward send error: {e}")
 
 # ── Command handlers ─────────────────────────────────────────────────────────────
 
@@ -762,11 +835,19 @@ async def cmd_aide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/nouveau romaji : trad — ajouter un mot en priorité\n"
         "/connu — marquer mots du jour comme acquis\n"
         "/stop — annuler quiz/action en cours\n"
-        "/photo — envoie une photo AVEC /photo en légende pour la mettre au pool de récompenses\n"
-        "/import — importer des photos depuis un JSON DiscordChatExporter\n\n"
+        "/recompense — forcer un envoi de récompense (test)\n"
+        "/photo — envoie une photo AVEC /photo en légende pour la mettre au pool\n"
+        "/import — importer un JSON (Discord/Reddit export)\n\n"
         "🎁 Récompense quotidienne : leçon + quiz → photo surprise\n"
-        "📷 Tu peux aussi forward des photos dans un channel Telegram où Sensei est admin — capture auto"
+        "🔴 Source live : REWARD_SUBREDDITS=aww,EarthPorn (env var Railway)\n"
+        "📷 Fallback : channel Telegram ou /photo perso"
     )
+
+async def cmd_recompense(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+        return
+    await safe_send(update.message, "🎁 Test récompense…")
+    await maybe_send_reward(context.bot, update.effective_chat.id, force=True)
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = update.effective_message
@@ -1192,6 +1273,7 @@ def main():
     app.add_handler(CommandHandler("stop",     cmd_stop))
     app.add_handler(CommandHandler("mot",      cmd_mot))
     app.add_handler(CommandHandler(["aide", "help"], cmd_aide))
+    app.add_handler(CommandHandler(["recompense", "récompense", "reward"], cmd_recompense))
     app.add_handler(CommandHandler("import",   cmd_import))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     app.add_handler(MessageHandler(filters.Document.ALL, handle_document))

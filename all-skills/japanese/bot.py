@@ -665,6 +665,118 @@ async def _rule34_fetch_top(tag_combo: str, limit: int = 100) -> list:
         print(f"[rule34] fetch error ({tag_combo}): {e}")
         return []
 
+async def _eporner_fetch_top(query: str, limit: int = 50) -> list:
+    """Recherche eporner.com — pas de clé API requise."""
+    from urllib.parse import urlencode
+    params = {
+        "query": query,
+        "per_page": str(limit),
+        "page": "1",
+        "thumbsize": "big",
+        "order": "top-weekly",
+        "format": "json",
+        "lq": "0",
+    }
+    url = "https://www.eporner.com/api/v2/video/search/?" + urlencode(params)
+    try:
+        async with httpx.AsyncClient(timeout=15, headers={"User-Agent": _REDDIT_UA}) as client:
+            r = await client.get(url)
+            if r.status_code != 200:
+                print(f"[eporner] '{query}' HTTP {r.status_code}")
+                return []
+            data = r.json()
+            return data.get("videos", []) or []
+    except Exception as e:
+        print(f"[eporner] fetch error ({query}): {e}")
+        return []
+
+async def _send_eporner_reward(bot, chat_id: int, p: dict) -> bool:
+    queries_raw = os.getenv("EPORNER_QUERIES", "").strip()
+    if not queries_raw:
+        print("[eporner] EPORNER_QUERIES vide ou absent")
+        return False
+    queries = [q.strip() for q in queries_raw.replace(";", ",").split(",") if q.strip()]
+    if not queries:
+        return False
+    query = random.choice(queries)
+    print(f"[eporner] query choisi: '{query}'")
+    videos = await _eporner_fetch_top(query, limit=50)
+    print(f"[eporner] fetched {len(videos)} vidéos")
+    if not videos:
+        return False
+
+    seen      = set(p.get("recent_eporner_ids", []))
+    blacklist = set(p.get("eporner_blacklist", []))
+    candidates = [
+        v for v in videos
+        if v.get("id") and str(v.get("id")) not in seen and str(v.get("id")) not in blacklist
+    ]
+    if not candidates:
+        candidates = [v for v in videos if str(v.get("id")) not in blacklist] or videos
+
+    random.shuffle(candidates)
+
+    def _blacklist(vid_id: str):
+        bl = p.setdefault("eporner_blacklist", [])
+        if vid_id not in bl:
+            bl.append(vid_id)
+        p["eporner_blacklist"] = bl[-500:]
+
+    for attempt, v in enumerate(candidates[:5], 1):
+        vid = str(v.get("id"))
+        thumb_url = (v.get("default_thumb") or {}).get("src") or ""
+        if not thumb_url:
+            # fallback : prendre la 1ère thumb du tableau thumbs
+            thumbs = v.get("thumbs") or []
+            if thumbs and isinstance(thumbs, list):
+                thumb_url = thumbs[0].get("src", "") if isinstance(thumbs[0], dict) else ""
+        if not thumb_url:
+            _blacklist(vid)
+            continue
+
+        title = (v.get("title") or "")[:200]
+        page_url = v.get("url") or ""
+        views = v.get("views") or 0
+        rate = v.get("rate") or "0"
+        length = v.get("length_min") or ""
+        caption_parts = [f"🎁 eporner — top semaine '{query}'", f"📺 {title}"]
+        if length:
+            caption_parts.append(f"⏱ {length} · 👁 {views:,} · ⭐ {rate}%")
+        else:
+            caption_parts.append(f"👁 {views:,} · ⭐ {rate}%")
+        if page_url:
+            caption_parts.append(page_url)
+        caption = "\n".join(caption_parts)
+
+        try:
+            async with httpx.AsyncClient(timeout=20, headers={"User-Agent": _REDDIT_UA}) as client:
+                r = await client.get(thumb_url)
+                if r.status_code != 200:
+                    print(f"[eporner] try {attempt}/5 vid {vid} thumb HTTP {r.status_code}")
+                    _blacklist(vid)
+                    continue
+                data = r.content
+                if len(data) > 9_500_000:
+                    _blacklist(vid)
+                    continue
+        except Exception as e:
+            print(f"[eporner] try {attempt}/5 vid {vid} dl error: {e}")
+            _blacklist(vid)
+            continue
+
+        try:
+            await bot.send_photo(chat_id=chat_id, photo=io.BytesIO(data), caption=caption)
+            recent = p.setdefault("recent_eporner_ids", [])
+            recent.append(vid)
+            p["recent_eporner_ids"] = recent[-100:]
+            print(f"[eporner] sent vid {vid} ({len(data)//1024} KB)")
+            return True
+        except Exception as e:
+            print(f"[eporner] try {attempt}/5 vid {vid} send error: {e}")
+            _blacklist(vid)
+            continue
+    return False
+
 async def _send_rule34_reward(bot, chat_id: int, p: dict) -> bool:
     tags_raw = os.getenv("RULE34_TAGS", "").strip()
     if not tags_raw:
@@ -805,15 +917,18 @@ async def maybe_send_reward(bot, chat_id: int, force: bool = False) -> bool:
             if not p.get("today_lesson_done"):
                 return False
 
-        have_reddit = bool(os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT"))
-        have_rule34 = bool(os.getenv("RULE34_TAGS", "").strip())
-        print(f"[reward] sources: reddit={have_reddit} rule34={have_rule34}")
+        have_reddit  = bool(os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT"))
+        have_rule34  = bool(os.getenv("RULE34_TAGS", "").strip())
+        have_eporner = bool(os.getenv("EPORNER_QUERIES", "").strip())
+        print(f"[reward] sources: reddit={have_reddit} rule34={have_rule34} eporner={have_eporner}")
 
         sources = []
         if have_reddit:
             sources.append("reddit")
         if have_rule34:
             sources.append("rule34")
+        if have_eporner:
+            sources.append("eporner")
         random.shuffle(sources)
         print(f"[reward] try order: {sources}")
 
@@ -824,6 +939,8 @@ async def maybe_send_reward(bot, chat_id: int, force: bool = False) -> bool:
                 sent = await _send_reddit_reward(bot, chat_id, p)
             elif src == "rule34":
                 sent = await _send_rule34_reward(bot, chat_id, p)
+            elif src == "eporner":
+                sent = await _send_eporner_reward(bot, chat_id, p)
             print(f"[reward] {src} sent={sent}")
             if sent:
                 break
@@ -1089,7 +1206,8 @@ async def cmd_recompense(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await safe_send(update.message,
             "❌ Aucune photo envoyée. Vérifie au moins une de ces sources :\n"
             "• REWARD_SUBREDDITS (avec REDDIT_COOKIE pour NSFW)\n"
-            "• RULE34_TAGS (sans auth, NSFW-friendly)\n"
+            "• RULE34_TAGS (animé NSFW, free)\n"
+            "• EPORNER_QUERIES (vidéos NSFW réelles, free)\n"
             "• Pool /photo perso\n\n"
             "Regarde les Deploy Logs pour la raison exacte."
         )

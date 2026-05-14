@@ -665,6 +665,130 @@ async def _rule34_fetch_top(tag_combo: str, limit: int = 100) -> list:
         print(f"[rule34] fetch error ({tag_combo}): {e}")
         return []
 
+_redgifs_token_cache = {"token": None, "expires_at": 0.0}
+
+async def _redgifs_token() -> str:
+    """Récupère un token temporaire RedGifs (gratuit, sans signup, valide ~1h)."""
+    import time as _t
+    now = _t.time()
+    if _redgifs_token_cache["token"] and now < _redgifs_token_cache["expires_at"] - 60:
+        return _redgifs_token_cache["token"]
+    try:
+        async with httpx.AsyncClient(timeout=15, headers={"User-Agent": _REDDIT_UA}) as client:
+            r = await client.get("https://api.redgifs.com/v2/auth/temporary")
+            if r.status_code != 200:
+                print(f"[redgifs] auth HTTP {r.status_code}: {r.text[:150]}")
+                return None
+            tok = r.json().get("token")
+            if tok:
+                _redgifs_token_cache["token"] = tok
+                _redgifs_token_cache["expires_at"] = now + 3000  # 50min de marge
+            return tok
+    except Exception as e:
+        print(f"[redgifs] auth error: {e}")
+        return None
+
+async def _redgifs_search(query: str, limit: int = 80) -> list:
+    from urllib.parse import urlencode
+    token = await _redgifs_token()
+    if not token:
+        return []
+    params = {
+        "search_text": query,
+        "order": "top",
+        "type": "g",   # gifs animés
+        "count": str(min(limit, 80)),
+        "page": "1",
+    }
+    url = "https://api.redgifs.com/v2/gifs/search?" + urlencode(params)
+    headers = {"Authorization": f"Bearer {token}", "User-Agent": _REDDIT_UA}
+    try:
+        async with httpx.AsyncClient(timeout=15, headers=headers) as client:
+            r = await client.get(url)
+            if r.status_code != 200:
+                print(f"[redgifs] '{query}' HTTP {r.status_code}: {r.text[:200]}")
+                return []
+            return r.json().get("gifs") or []
+    except Exception as e:
+        print(f"[redgifs] fetch error ({query}): {e}")
+        return []
+
+async def _send_redgifs_reward(bot, chat_id: int, p: dict) -> bool:
+    queries_raw = os.getenv("REDGIFS_TAGS", "").strip()
+    if not queries_raw:
+        print("[redgifs] REDGIFS_TAGS vide ou absent")
+        return False
+    queries = [q.strip() for q in queries_raw.replace(";", ",").split(",") if q.strip()]
+    if not queries:
+        return False
+    query = random.choice(queries)
+    print(f"[redgifs] query choisi: '{query}'")
+    gifs = await _redgifs_search(query, limit=80)
+    print(f"[redgifs] fetched {len(gifs)} gifs")
+    if not gifs:
+        return False
+
+    seen      = set(p.get("recent_redgifs_ids", []))
+    blacklist = set(p.get("redgifs_blacklist", []))
+    candidates = [
+        g for g in gifs
+        if g.get("id") and str(g.get("id")) not in seen and str(g.get("id")) not in blacklist
+    ]
+    if not candidates:
+        candidates = [g for g in gifs if str(g.get("id")) not in blacklist] or gifs
+    random.shuffle(candidates)
+
+    def _blacklist(gid: str):
+        bl = p.setdefault("redgifs_blacklist", [])
+        if gid not in bl:
+            bl.append(gid)
+        p["redgifs_blacklist"] = bl[-500:]
+
+    TG_ANIM_MAX = 19_000_000  # 20MB max send_animation
+    for attempt, g in enumerate(candidates[:5], 1):
+        gid = str(g.get("id"))
+        urls = g.get("urls", {}) or {}
+        # SD d'abord (plus rapide, taille réduite) puis HD en fallback
+        video_url = urls.get("sd") or urls.get("hd")
+        if not video_url:
+            _blacklist(gid)
+            continue
+
+        likes    = g.get("likes", 0) or 0
+        views    = g.get("views", 0) or 0
+        duration = int(g.get("duration", 0) or 0)
+        caption  = f"🎁 redgifs — top '{query}'\n💗 {likes:,} · 👁 {views:,} · ⏱ {duration}s"
+
+        try:
+            async with httpx.AsyncClient(timeout=30, headers={"User-Agent": _REDDIT_UA}) as client:
+                r = await client.get(video_url)
+                if r.status_code != 200:
+                    print(f"[redgifs] try {attempt}/5 gif {gid} dl HTTP {r.status_code}")
+                    _blacklist(gid)
+                    continue
+                data = r.content
+                if len(data) > TG_ANIM_MAX:
+                    print(f"[redgifs] try {attempt}/5 gif {gid} trop gros ({len(data)//1024} KB)")
+                    _blacklist(gid)
+                    continue
+        except Exception as e:
+            print(f"[redgifs] try {attempt}/5 gif {gid} dl error: {e}")
+            _blacklist(gid)
+            continue
+
+        try:
+            await bot.send_animation(chat_id=chat_id, animation=io.BytesIO(data), caption=caption)
+            recent = p.setdefault("recent_redgifs_ids", [])
+            recent.append(gid)
+            p["recent_redgifs_ids"] = recent[-100:]
+            print(f"[redgifs] sent gif {gid} ({len(data)//1024} KB)")
+            return True
+        except Exception as e:
+            print(f"[redgifs] try {attempt}/5 gif {gid} send error: {e}")
+            _blacklist(gid)
+            continue
+    return False
+
 async def _eporner_fetch_top(query: str, limit: int = 50) -> list:
     """Recherche eporner.com — pas de clé API requise."""
     from urllib.parse import urlencode
@@ -920,15 +1044,14 @@ async def maybe_send_reward(bot, chat_id: int, force: bool = False) -> bool:
         have_reddit  = bool(os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT"))
         have_rule34  = bool(os.getenv("RULE34_TAGS", "").strip())
         have_eporner = bool(os.getenv("EPORNER_QUERIES", "").strip())
-        print(f"[reward] sources: reddit={have_reddit} rule34={have_rule34} eporner={have_eporner}")
+        have_redgifs = bool(os.getenv("REDGIFS_TAGS", "").strip())
+        print(f"[reward] sources: reddit={have_reddit} rule34={have_rule34} eporner={have_eporner} redgifs={have_redgifs}")
 
         sources = []
-        if have_reddit:
-            sources.append("reddit")
-        if have_rule34:
-            sources.append("rule34")
-        if have_eporner:
-            sources.append("eporner")
+        if have_reddit:  sources.append("reddit")
+        if have_rule34:  sources.append("rule34")
+        if have_eporner: sources.append("eporner")
+        if have_redgifs: sources.append("redgifs")
         random.shuffle(sources)
         print(f"[reward] try order: {sources}")
 
@@ -941,6 +1064,8 @@ async def maybe_send_reward(bot, chat_id: int, force: bool = False) -> bool:
                 sent = await _send_rule34_reward(bot, chat_id, p)
             elif src == "eporner":
                 sent = await _send_eporner_reward(bot, chat_id, p)
+            elif src == "redgifs":
+                sent = await _send_redgifs_reward(bot, chat_id, p)
             print(f"[reward] {src} sent={sent}")
             if sent:
                 break
@@ -1263,6 +1388,7 @@ async def cmd_recompense(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "• REWARD_SUBREDDITS (avec REDDIT_COOKIE pour NSFW)\n"
             "• RULE34_TAGS (animé NSFW, free)\n"
             "• EPORNER_QUERIES (vidéos NSFW réelles, free)\n"
+            "• REDGIFS_TAGS (GIFs NSFW courts, free)\n"
             "• Pool /photo perso\n\n"
             "Regarde les Deploy Logs pour la raison exacte."
         )

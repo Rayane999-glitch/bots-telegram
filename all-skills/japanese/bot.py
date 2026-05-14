@@ -1279,10 +1279,15 @@ def main():
     app.add_handler(MessageHandler(filters.Document.ALL, handle_document))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
 
+    _conflict_count = [0]
     async def error_handler(update, context):
         err = context.error
         if isinstance(err, Conflict):
-            return  # another instance briefly holds the polling lock — retry silently
+            _conflict_count[0] += 1
+            # Log first occurrence, then every 30th
+            if _conflict_count[0] == 1 or _conflict_count[0] % 30 == 0:
+                print(f"⚠️ Conflict #{_conflict_count[0]} — un autre process poll le même token.")
+            return
         if isinstance(err, NetworkError):
             print(f"NetworkError (retry auto) : {err}")
             return

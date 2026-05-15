@@ -1546,6 +1546,7 @@ async def cmd_aide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/recompense — forcer un envoi de récompense (test)\n"
         "/photo — envoie une photo AVEC /photo en légende pour la mettre au pool\n"
         "/import — importer un JSON (Discord/Reddit export)\n\n"
+        "🎤 Réponds aussi par message vocal — je transcris via Whisper\n"
         "🎁 Récompense quotidienne : leçon + quiz → photo surprise\n"
         "🔴 Source live : REWARD_SUBREDDITS=aww,EarthPorn (env var Railway)\n"
         "📷 Fallback : channel Telegram ou /photo perso"
@@ -1566,6 +1567,93 @@ async def cmd_recompense(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "• Pool /photo perso\n\n"
             "Regarde les Deploy Logs pour la raison exacte."
         )
+
+async def handle_voice(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Reçoit un message vocal, le transcrit via Groq Whisper, traite comme texte."""
+    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+        return
+    voice = update.message.voice if update.message else None
+    audio = update.message.audio if update.message else None
+    media = voice or audio
+    if not media:
+        return
+
+    try:
+        try:
+            await context.bot.send_chat_action(update.effective_chat.id, ChatAction.TYPING)
+        except Exception:
+            pass
+        file = await media.get_file()
+        audio_bytes = bytes(await file.download_as_bytearray())
+
+        # Groq Whisper transcription (le user a déjà GROQ_API_KEY)
+        loop = asyncio.get_event_loop()
+        result = await loop.run_in_executor(
+            None,
+            lambda: groq_client.audio.transcriptions.create(
+                file=("voice.ogg", audio_bytes),
+                model="whisper-large-v3",
+                language="ja",
+            ),
+        )
+        transcribed = (result.text or "").strip()
+    except Exception as e:
+        await safe_send(update.message, f"❌ Transcription échouée : {e}")
+        return
+
+    if not transcribed:
+        await safe_send(update.message, "🎤 J'ai rien capté, retente.")
+        return
+
+    # Si Whisper renvoie du japonais (kana/kanji), on convertit en romaji
+    # pour matcher avec notre vocab basé romaji.
+    romaji_variant = transcribed
+    try:
+        import jaconv
+        # 1) kata → hira pour uniformiser
+        hira = jaconv.kata2hira(transcribed)
+        # 2) hira → romaji (Hepburn-like)
+        romaji_variant = jaconv.kana2alphabet(hira)
+    except Exception:
+        pass  # si jaconv casse, on garde la transcription brute
+
+    # On affiche les deux versions à l'utilisateur pour transparence
+    if romaji_variant != transcribed:
+        await safe_send(update.message, f"🎤 « {transcribed} » → {romaji_variant}")
+    else:
+        await safe_send(update.message, f"🎤 « {transcribed} »")
+
+    # Réinjecter dans le pipeline texte : on simule un update.message.text
+    # Le plus propre : appeler handle_message en mutant message.text. PT-Bot
+    # construit Message via attrs lazy ; on contourne en passant le texte
+    # directement via une variable globale temporaire — non trivial. Plus
+    # simple : on duplique la logique critique (quiz answer + free question)
+    # ou on délègue à handle_message via setattr.
+    # Approche pragmatique : forger un wrapper.
+    text_to_use = romaji_variant
+
+    class _SyntheticUpdate:
+        def __init__(self, orig, text):
+            self._orig = orig
+            self._text = text
+        @property
+        def message(self):
+            return self._orig.message
+        @property
+        def effective_chat(self):
+            return self._orig.effective_chat
+        @property
+        def effective_message(self):
+            return self._orig.effective_message
+        @property
+        def channel_post(self):
+            return self._orig.channel_post
+
+    # On peut juste rebrancher manuellement : créer un nouveau "input" texte
+    # et appeler la portion de handle_message qui gère le quiz/connu/etc.
+    # Le plus simple : appeler _dispatch_text(text_to_use, update, context)
+    await _dispatch_text(text_to_use, update, context)
+
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = update.effective_message
@@ -1731,8 +1819,13 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Non autorisé.")
         return
 
+    text = update.message.text.strip()
+    await _dispatch_text(text, update, context)
+
+
+async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Pipeline texte commun, appelé depuis handle_message (typed) et handle_voice (transcribed)."""
     chat_id = update.effective_chat.id
-    text    = update.message.text.strip()
     p       = load_progress()
 
     # ── Quiz actif ──
@@ -2036,6 +2129,7 @@ def main():
     app.add_handler(CommandHandler(["recompense", "reward"], cmd_recompense))
     app.add_handler(CommandHandler("import",   cmd_import))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
+    app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, handle_voice))
     app.add_handler(MessageHandler(filters.Document.ALL, handle_document))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
 

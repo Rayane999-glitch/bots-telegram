@@ -9,6 +9,7 @@ import io
 import json
 import asyncio
 import random
+import unicodedata
 import httpx
 from datetime import datetime, date, timedelta
 from difflib import SequenceMatcher
@@ -506,13 +507,16 @@ def romaji_match(user: str, correct: str) -> bool:
     threshold = 0.85 if len(nc) <= 4 else 0.78
     return SequenceMatcher(None, nu, nc).ratio() >= threshold
 
+def _strip_accents(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
+
 def french_match(user: str, correct: str) -> bool:
-    """Lenient match for french answers — handles '/' alternatives + typos."""
+    """Lenient match for french answers — handles '/' alternatives + accents + typos."""
     if not user or not correct:
         return False
-    u = user.lower().strip()
+    u = _strip_accents(user.lower().strip())
     for part in correct.lower().split("/"):
-        p_norm = part.strip()
+        p_norm = _strip_accents(part.strip())
         if not p_norm or len(u) < 2:
             continue
         if u == p_norm:
@@ -1137,9 +1141,25 @@ GIF_SOURCES   = ("redgifs",)             # animés (MP4 lus en GIF par Telegram)
 
 
 def _reward_themes() -> list:
-    """Liste des thèmes proposés dans la QCM. Issue de REWARD_THEMES env."""
+    """Liste des thèmes proposés dans la QCM.
+    Issue de REWARD_THEMES en priorité, sinon union des tags des sources
+    configurées (RULE34_TAGS, REDGIFS_TAGS, EPORNER_QUERIES)."""
     raw = os.getenv("REWARD_THEMES", "").strip()
-    return [t.strip() for t in raw.replace(";", ",").split(",") if t.strip()]
+    if raw:
+        return [t.strip() for t in raw.replace(";", ",").split(",") if t.strip()]
+    pool = " , ".join([
+        os.getenv("RULE34_TAGS", ""),
+        os.getenv("REDGIFS_TAGS", ""),
+        os.getenv("EPORNER_QUERIES", ""),
+    ])
+    themes = []
+    seen = set()
+    for t in pool.replace(";", ",").split(","):
+        t = t.strip()
+        if t and t not in seen:
+            themes.append(t)
+            seen.add(t)
+    return themes
 
 
 async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str = None) -> bool:
@@ -1164,23 +1184,19 @@ async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str 
 
 
 async def _show_reward_qcm(bot, chat_id: int, pending: list, themes: list):
-    """Affiche le menu QCM Inline pour choisir le thème des rewards en attente."""
-    counts = {"photo": 0, "gif": 0}
-    for r in pending:
-        counts[r["tier"]] = counts.get(r["tier"], 0) + 1
-    desc_parts = []
-    if counts["photo"]:
-        desc_parts.append(f"📷 {counts['photo']} photo(s)")
-    if counts["gif"]:
-        desc_parts.append(f"🎬 {counts['gif']} GIF(s)/vidéo(s)")
-    reasons = ", ".join(r["reason"] for r in pending[-3:])  # dernières raisons
-    text = (
-        f"🎁 Récompense en attente : {' + '.join(desc_parts)}\n"
-        f"_{reasons}_\n\nChoisis ton thème :"
-    )
+    """QCM pour le PROCHAIN reward en queue. Un QCM par cadeau."""
+    if not pending:
+        return
+    next_r = pending[0]
+    tier_icon = "📷" if next_r["tier"] == "photo" else "🎬"
+    tier_label = "photo" if next_r["tier"] == "photo" else "GIF/vidéo"
+    remaining = len(pending) - 1
+    header = f"🎁 Récompense {tier_icon} {tier_label}\nRaison : {next_r.get('reason','-')}"
+    if remaining:
+        header += f"\n(+ {remaining} autre(s) après celle-ci)"
+    text = header + "\n\nChoisis ton thème :"
 
-    rows = []
-    row = []
+    rows, row = [], []
     for theme in themes:
         row.append(InlineKeyboardButton(theme, callback_data=f"rw|{theme}"))
         if len(row) == 2:
@@ -1191,23 +1207,13 @@ async def _show_reward_qcm(bot, chat_id: int, pending: list, themes: list):
     rows.append([InlineKeyboardButton("🎲 Surprise", callback_data="rw|RANDOM")])
 
     try:
-        await bot.send_message(
-            chat_id=chat_id,
-            text=text,
-            parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup(rows),
-        )
-    except Exception:
-        # Fallback sans parse_mode si Markdown casse
-        await bot.send_message(
-            chat_id=chat_id,
-            text=text.replace("_", ""),
-            reply_markup=InlineKeyboardMarkup(rows),
-        )
+        await bot.send_message(chat_id=chat_id, text=text, reply_markup=InlineKeyboardMarkup(rows))
+    except Exception as e:
+        print(f"[reward qcm] send error: {e}")
 
 
 async def on_reward_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Callback : l'utilisateur a cliqué sur un bouton de thème."""
+    """Callback : choix de thème → 1 reward envoyé. Si d'autres en queue → QCM suivante."""
     q = update.callback_query
     if not q:
         return
@@ -1218,6 +1224,7 @@ async def on_reward_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if not q.data or not q.data.startswith("rw|"):
         return
     theme_choice = q.data.split("|", 1)[1]
+    chat_id = q.message.chat_id
 
     async with _REWARD_LOCK:
         p = load_progress()
@@ -1230,29 +1237,32 @@ async def on_reward_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
             return
 
         themes = _reward_themes()
-        if theme_choice == "RANDOM" and themes:
-            chosen = random.choice(themes)
-        elif theme_choice == "RANDOM":
-            chosen = None  # pas de thème → random sur env vars
-        else:
-            chosen = theme_choice
+        chosen = (
+            random.choice(themes) if theme_choice == "RANDOM" and themes
+            else None if theme_choice == "RANDOM"
+            else theme_choice
+        )
+
+        # On pop le 1er reward (pour celui sur lequel l'utilisateur vient de cliquer)
+        r = pending.pop(0)
+        p["pending_rewards"] = pending
+        save_progress(p)
 
         try:
-            await q.edit_message_text(f"🎁 En route avec « {chosen or 'random'} »…")
+            await q.edit_message_text(f"🎁 Envoi en « {chosen or 'random'} »…")
         except Exception:
             pass
 
-        chat_id = q.message.chat_id
-        sent_count = 0
-        for r in pending:
-            ok = await _send_tiered_reward(context.bot, chat_id, p, r["tier"], theme=chosen)
-            if ok:
-                sent_count += 1
-                if not r.get("force", False):
-                    p["rewards_today"] = p.get("rewards_today", 0) + 1
-        p["pending_rewards"] = []
-        p["last_reward_date"] = str(date.today())
+        ok = await _send_tiered_reward(context.bot, chat_id, p, r["tier"], theme=chosen)
+        if ok and not r.get("force", False):
+            p["rewards_today"] = p.get("rewards_today", 0) + 1
+        if ok:
+            p["last_reward_date"] = str(date.today())
         save_progress(p)
+
+        # S'il reste des rewards en queue → afficher la prochaine QCM
+        if pending and themes:
+            await _show_reward_qcm(context.bot, chat_id, pending, themes)
 
 
 async def queue_rewards(bot, chat_id: int, triggers: list, force: bool = False) -> int:
@@ -1414,15 +1424,28 @@ async def cmd_japonais(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     p["today_lesson_done"] = True
 
-    # Quiz combiné : nouveaux mots (5) + leçon précédente (5) → 10 max
-    # Interleaved practice : prouvé plus efficace que blocked practice
+    # Quiz combiné : 5 nouveaux + 5 précédents = 10 mots toujours
+    # Si overlap (mots déjà vus dans la nouvelle leçon), on pad avec d'autres
+    # mots du pool learning/mastered pour garder 10.
     new_romaji = {w["romaji"] for w in today_words}
     prev_romaji = set(p.get("prev_lesson_words", [])) - new_romaji
     prev_words = [v for v in vocab if v["romaji"] in prev_romaji]
 
     quiz_words = list(today_words) + prev_words
+
+    if len(quiz_words) < 10:
+        already = {w["romaji"] for w in quiz_words}
+        learning_extras = [
+            v for v in vocab
+            if v["romaji"] in p.get("words", {})
+            and p["words"][v["romaji"]].get("status") in ("learning", "mastered")
+            and v["romaji"] not in already
+        ]
+        random.shuffle(learning_extras)
+        quiz_words.extend(learning_extras[:10 - len(quiz_words)])
+
     random.shuffle(quiz_words)
-    quiz_words = quiz_words[:10]  # cap pour rester gérable
+    quiz_words = quiz_words[:10]
 
     await asyncio.sleep(1)
     if prev_words:
@@ -2062,10 +2085,26 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
                 await asyncio.sleep(0.5)
                 await safe_send(update.message, umsg)
 
+            # Calcule les triggers de récompense basés sur la perf DE CETTE session
+            # (uniquement si on n'est PAS déjà dans un retry — sinon on hérite).
+            mode = session.get("mode", "normal")
+            if "pending_triggers" not in session:
+                t = []
+                if mode == "revision":
+                    t.append(("gif", "révision complétée"))
+                elif mode == "normal":
+                    t.append(("photo", "leçon+quiz"))
+                    if total > 0 and session["correct"] == total:
+                        t.append(("gif", "quiz sans faute"))
+                    if session.get("killchain_max", 0) >= 10:
+                        t.append(("gif", f"killchain {session['killchain_max']}x"))
+                    if unlock_msgs:
+                        t.append(("gif", "nouveau palier"))
+                # mode "retry" sans hérité → pas de reward
+                session["pending_triggers"] = t
+
             # ── Mode erreurs : relance automatique sur les mots ratés (Anki-like) ──
-            # On limite à 3 tours max pour pas de loop infini, et on ne déclenche
-            # plus de retry si on est déjà dans le 3e tour.
-            wrong_romaji = list(dict.fromkeys(session.get("wrong", [])))  # dedupe en gardant l'ordre
+            wrong_romaji = list(dict.fromkeys(session.get("wrong", [])))
             retry_round  = session.get("retry_round", 0)
             if wrong_romaji and retry_round < 3:
                 vocab = load_vocab()
@@ -2078,29 +2117,14 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
                     await asyncio.sleep(0.5)
                     new_session = quiz_start(chat_id, retry_words, mode="retry")
                     new_session["retry_round"] = retry_round + 1
+                    # On transmet les triggers à la prochaine session retry
+                    new_session["pending_triggers"] = session.get("pending_triggers", [])
                     save_progress(p)
                     await safe_send(update.message, quiz_question_text(new_session))
                     return
 
-            # 🎁 Récompenses tierées + stack
-            mode = session.get("mode", "normal")
-            triggers = []
-            if mode == "revision":
-                triggers.append(("gif", "révision complétée"))
-            elif mode in ("normal",):
-                # leçon+quiz → photo de base
-                triggers.append(("photo", "leçon+quiz"))
-                # Bonus si quiz sans faute
-                if total > 0 and session["correct"] == total:
-                    triggers.append(("gif", "quiz sans faute"))
-                # Bonus killchain >= 10 dans cette session
-                if session.get("killchain_max", 0) >= 10:
-                    triggers.append(("gif", f"killchain {session['killchain_max']}x"))
-                # Bonus si on a passé un palier de rang (= nouvel unlock)
-                if unlock_msgs:
-                    triggers.append(("gif", "nouveau palier"))
-            # mode "retry" : pas de reward
-
+            # 🎁 Aucun retry pending → on fire les triggers de la session initiale
+            triggers = session.get("pending_triggers", [])
             if triggers:
                 save_progress(p)
                 await queue_rewards(context.bot, chat_id, triggers)

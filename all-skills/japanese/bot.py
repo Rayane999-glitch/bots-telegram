@@ -13,12 +13,13 @@ import httpx
 from datetime import datetime, date, timedelta
 from difflib import SequenceMatcher
 from dotenv import load_dotenv
-from telegram import Update, Bot, InputMediaPhoto
+from telegram import Update, Bot, InputMediaPhoto, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.constants import ChatAction
 from telegram.error import Conflict, NetworkError
 import html as _html
 from telegram.ext import (
     Application,
+    CallbackQueryHandler,
     CommandHandler,
     MessageHandler,
     filters,
@@ -538,6 +539,7 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple:
     # Killchain : streak de bonnes réponses consécutives dans CETTE session
     if ok:
         session["killchain"] = session.get("killchain", 0) + 1
+        session["killchain_max"] = max(session.get("killchain_max", 0), session["killchain"])
     else:
         session["killchain"] = 0
 
@@ -806,15 +808,18 @@ async def _redgifs_search(query: str, limit: int = 80) -> list:
         print(f"[redgifs] fetch error ({query}): {e}")
         return []
 
-async def _send_redgifs_reward(bot, chat_id: int, p: dict) -> bool:
-    queries_raw = os.getenv("REDGIFS_TAGS", "").strip()
-    if not queries_raw:
-        print("[redgifs] REDGIFS_TAGS vide ou absent")
-        return False
-    queries = [q.strip() for q in queries_raw.replace(";", ",").split(",") if q.strip()]
-    if not queries:
-        return False
-    query = random.choice(queries)
+async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) -> bool:
+    if theme:
+        query = theme.strip()
+    else:
+        queries_raw = os.getenv("REDGIFS_TAGS", "").strip()
+        if not queries_raw:
+            print("[redgifs] REDGIFS_TAGS vide ou absent")
+            return False
+        queries = [q.strip() for q in queries_raw.replace(";", ",").split(",") if q.strip()]
+        if not queries:
+            return False
+        query = random.choice(queries)
     print(f"[redgifs] query choisi: '{query}'")
     gifs = await _redgifs_search(query, limit=80)
     print(f"[redgifs] fetched {len(gifs)} gifs")
@@ -907,15 +912,18 @@ async def _eporner_fetch_top(query: str, limit: int = 50) -> list:
         print(f"[eporner] fetch error ({query}): {e}")
         return []
 
-async def _send_eporner_reward(bot, chat_id: int, p: dict) -> bool:
-    queries_raw = os.getenv("EPORNER_QUERIES", "").strip()
-    if not queries_raw:
-        print("[eporner] EPORNER_QUERIES vide ou absent")
-        return False
-    queries = [q.strip() for q in queries_raw.replace(";", ",").split(",") if q.strip()]
-    if not queries:
-        return False
-    query = random.choice(queries)
+async def _send_eporner_reward(bot, chat_id: int, p: dict, theme: str = None) -> bool:
+    if theme:
+        query = theme.strip()
+    else:
+        queries_raw = os.getenv("EPORNER_QUERIES", "").strip()
+        if not queries_raw:
+            print("[eporner] EPORNER_QUERIES vide ou absent")
+            return False
+        queries = [q.strip() for q in queries_raw.replace(";", ",").split(",") if q.strip()]
+        if not queries:
+            return False
+        query = random.choice(queries)
     print(f"[eporner] query choisi: '{query}'")
     videos = await _eporner_fetch_top(query, limit=50)
     print(f"[eporner] fetched {len(videos)} vidéos")
@@ -994,16 +1002,18 @@ async def _send_eporner_reward(bot, chat_id: int, p: dict) -> bool:
             continue
     return False
 
-async def _send_rule34_reward(bot, chat_id: int, p: dict) -> bool:
-    tags_raw = os.getenv("RULE34_TAGS", "").strip()
-    if not tags_raw:
-        print("[rule34] RULE34_TAGS vide ou absent")
-        return False
-    combos = [t.strip() for t in tags_raw.replace(";", ",").split(",") if t.strip()]
-    if not combos:
-        print("[rule34] aucun tag combo après parsing")
-        return False
-    combo = random.choice(combos)
+async def _send_rule34_reward(bot, chat_id: int, p: dict, theme: str = None) -> bool:
+    if theme:
+        combo = theme.strip().replace(" ", "_")
+    else:
+        tags_raw = os.getenv("RULE34_TAGS", "").strip()
+        if not tags_raw:
+            print("[rule34] RULE34_TAGS vide ou absent")
+            return False
+        combos = [t.strip() for t in tags_raw.replace(";", ",").split(",") if t.strip()]
+        if not combos:
+            return False
+        combo = random.choice(combos)
     print(f"[rule34] tag combo choisi: '{combo}'")
     posts = await _rule34_fetch_top(combo, limit=100)
     print(f"[rule34] fetched {len(posts)} posts pour '{combo}'")
@@ -1122,17 +1132,180 @@ async def _send_pool_reward(bot, chat_id: int, p: dict) -> bool:
         print(f"Pool reward send error: {e}")
         return False
 
-async def maybe_send_reward(bot, chat_id: int, force: bool = False) -> bool:
-    # Lock pour éviter qu'un user qui spam /recompense déclenche des rewards en parallèle
-    # (race condition : recent_rule34_ids est lu/écrit non-atomiquement, repeat possible)
+PHOTO_SOURCES = ("rule34", "eporner")   # statiques (drawings, thumbs)
+GIF_SOURCES   = ("redgifs",)             # animés (MP4 lus en GIF par Telegram)
+
+
+def _reward_themes() -> list:
+    """Liste des thèmes proposés dans la QCM. Issue de REWARD_THEMES env."""
+    raw = os.getenv("REWARD_THEMES", "").strip()
+    return [t.strip() for t in raw.replace(";", ",").split(",") if t.strip()]
+
+
+async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str = None) -> bool:
+    """Envoie 1 reward d'un tier donné. Si theme fourni, l'utilise comme tag/query.
+    Sinon retombe sur les env vars (RULE34_TAGS, etc.) en mode random."""
+    sources = list(PHOTO_SOURCES if tier == "photo" else GIF_SOURCES)
+    random.shuffle(sources)
+    for src in sources:
+        if src == "rule34":
+            if await _send_rule34_reward(bot, chat_id, p, theme=theme):
+                return True
+        elif src == "eporner":
+            if await _send_eporner_reward(bot, chat_id, p, theme=theme):
+                return True
+        elif src == "redgifs":
+            if await _send_redgifs_reward(bot, chat_id, p, theme=theme):
+                return True
+    # Fallback pool (n'a pas de thème)
+    if tier == "photo":
+        return await _send_pool_reward(bot, chat_id, p)
+    return False
+
+
+async def _show_reward_qcm(bot, chat_id: int, pending: list, themes: list):
+    """Affiche le menu QCM Inline pour choisir le thème des rewards en attente."""
+    counts = {"photo": 0, "gif": 0}
+    for r in pending:
+        counts[r["tier"]] = counts.get(r["tier"], 0) + 1
+    desc_parts = []
+    if counts["photo"]:
+        desc_parts.append(f"📷 {counts['photo']} photo(s)")
+    if counts["gif"]:
+        desc_parts.append(f"🎬 {counts['gif']} GIF(s)/vidéo(s)")
+    reasons = ", ".join(r["reason"] for r in pending[-3:])  # dernières raisons
+    text = (
+        f"🎁 Récompense en attente : {' + '.join(desc_parts)}\n"
+        f"_{reasons}_\n\nChoisis ton thème :"
+    )
+
+    rows = []
+    row = []
+    for theme in themes:
+        row.append(InlineKeyboardButton(theme, callback_data=f"rw|{theme}"))
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    rows.append([InlineKeyboardButton("🎲 Surprise", callback_data="rw|RANDOM")])
+
+    try:
+        await bot.send_message(
+            chat_id=chat_id,
+            text=text,
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup(rows),
+        )
+    except Exception:
+        # Fallback sans parse_mode si Markdown casse
+        await bot.send_message(
+            chat_id=chat_id,
+            text=text.replace("_", ""),
+            reply_markup=InlineKeyboardMarkup(rows),
+        )
+
+
+async def on_reward_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Callback : l'utilisateur a cliqué sur un bouton de thème."""
+    q = update.callback_query
+    if not q:
+        return
+    try:
+        await q.answer()
+    except Exception:
+        pass
+    if not q.data or not q.data.startswith("rw|"):
+        return
+    theme_choice = q.data.split("|", 1)[1]
+
+    async with _REWARD_LOCK:
+        p = load_progress()
+        pending = p.get("pending_rewards", [])
+        if not pending:
+            try:
+                await q.edit_message_text("🤷 Plus rien en attente.")
+            except Exception:
+                pass
+            return
+
+        themes = _reward_themes()
+        if theme_choice == "RANDOM" and themes:
+            chosen = random.choice(themes)
+        elif theme_choice == "RANDOM":
+            chosen = None  # pas de thème → random sur env vars
+        else:
+            chosen = theme_choice
+
+        try:
+            await q.edit_message_text(f"🎁 En route avec « {chosen or 'random'} »…")
+        except Exception:
+            pass
+
+        chat_id = q.message.chat_id
+        sent_count = 0
+        for r in pending:
+            ok = await _send_tiered_reward(context.bot, chat_id, p, r["tier"], theme=chosen)
+            if ok:
+                sent_count += 1
+                if not r.get("force", False):
+                    p["rewards_today"] = p.get("rewards_today", 0) + 1
+        p["pending_rewards"] = []
+        p["last_reward_date"] = str(date.today())
+        save_progress(p)
+
+
+async def queue_rewards(bot, chat_id: int, triggers: list, force: bool = False) -> int:
+    """Empile des récompenses dans la queue et propose une QCM (ou envoie direct si pas de thèmes).
+    triggers : list of (tier, reason) tuples — ex: [('photo','leçon+quiz'), ('gif','perfect')]
+    Returns: nombre de rewards effectivement envoyés (ou queueés)."""
     async with _REWARD_LOCK:
         p = load_progress()
         today = str(date.today())
-        # Reset du compteur quotidien sur nouveau jour
+        if p.get("last_reward_date") != today:
+            p["rewards_today"] = 0
+            p["pending_rewards"] = []
+        if not force and not p.get("today_lesson_done"):
+            return 0
+
+        for tier, reason in triggers:
+            p.setdefault("pending_rewards", []).append({
+                "tier": tier,
+                "reason": reason,
+                "force": force,
+            })
+
+        themes = _reward_themes()
+        pending = p["pending_rewards"]
+
+        if themes:
+            save_progress(p)
+            await _show_reward_qcm(bot, chat_id, pending, themes)
+            return len(triggers)
+
+        # Pas de thèmes → envoi direct random
+        sent = 0
+        for r in pending:
+            ok = await _send_tiered_reward(bot, chat_id, p, r["tier"], theme=None)
+            if ok:
+                sent += 1
+                if not r.get("force", False):
+                    p["rewards_today"] = p.get("rewards_today", 0) + 1
+        p["pending_rewards"] = []
+        if sent:
+            p["last_reward_date"] = today
+        save_progress(p)
+        return sent
+
+
+async def maybe_send_reward(bot, chat_id: int, force: bool = False) -> bool:
+    """Compat wrapper : ancien path qui envoyait juste 1 photo de récompense."""
+    async with _REWARD_LOCK:
+        p = load_progress()
+        today = str(date.today())
         if p.get("last_reward_date") != today:
             p["rewards_today"] = 0
         if not force:
-            # Plus de limite "1 reward / jour" — chaque leçon+quiz complété gagne sa photo
             if not p.get("today_lesson_done"):
                 return False
 
@@ -1287,7 +1460,7 @@ async def cmd_quiz(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await safe_send(update.message, quiz_question_text(session))
     save_progress(p)
 
-async def cmd_marathon(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_revision(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Session pure pratique : N mots random tirés de tout ton corpus (learning + mastered)."""
     if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
         return
@@ -1318,11 +1491,11 @@ async def cmd_marathon(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Tue tout quiz en cours
     if chat_id in quiz_sessions:
         quiz_sessions.pop(chat_id, None)
-    session = quiz_start(chat_id, words, mode="marathon")
+    session = quiz_start(chat_id, words, mode="revision")
     await safe_send(update.message,
-        f"🏃 Marathon — {len(words)} mots\n"
+        f"📚 Révision — {len(words)} mots\n"
         "Random parmi tes mots learning + mastered.\n"
-        "Astuce : tape ? pour un indice si tu bloques."
+        "Astuce : tape ? pour un indice si tu bloques. Termine pour gagner un GIF/vidéo 🎬"
     )
     await asyncio.sleep(0.4)
     await safe_send(update.message, quiz_question_text(session))
@@ -1536,7 +1709,7 @@ async def cmd_aide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/japonais — nouvelle leçon (5 mots) + quiz mixte (nouveaux+précédents)\n"
         "    Tu peux enchaîner plusieurs leçons d'affilée pour progresser plus vite\n"
         "/quiz — quiz rapide sur tes mots en cours (10 mots)\n"
-        "/marathon [N] — session pratique sur N mots aléatoires (def 20, max 50)\n"
+        "/revision [N] — session pratique sur N mots aléatoires (def 20, max 50) → 🎬\n"
         "    Pendant un quiz, tape ? pour avoir un indice (compte comme partiel)\n"
         "/rang — ton rang, streak et stats\n"
         "/mot <terme> — chercher un mot (romaji ou français)\n"
@@ -1546,26 +1719,30 @@ async def cmd_aide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/recompense — forcer un envoi de récompense (test)\n"
         "/photo — envoie une photo AVEC /photo en légende pour la mettre au pool\n"
         "/import — importer un JSON (Discord/Reddit export)\n\n"
-        "🎤 Réponds aussi par message vocal — je transcris via Whisper\n"
-        "🎁 Récompense quotidienne : leçon + quiz → photo surprise\n"
-        "🔴 Source live : REWARD_SUBREDDITS=aww,EarthPorn (env var Railway)\n"
-        "📷 Fallback : channel Telegram ou /photo perso"
+        "🎤 Réponds aussi par message vocal — je transcris via Whisper\n\n"
+        "🎁 Récompenses :\n"
+        "  Leçon+quiz → 📷 photo\n"
+        "  Quiz sans faute / killchain 10+ / nouveau palier / /revision → 🎬 GIF/vidéo\n"
+        "  Stack : si tu débloques plusieurs en même temps, tu cumules\n"
+        "🎨 REWARD_THEMES=feet,jasmine,one piece dans Railway → QCM à chaque reward"
     )
 
 async def cmd_recompense(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
         return
-    await safe_send(update.message, "🎁 Test récompense…")
-    sent = await maybe_send_reward(context.bot, update.effective_chat.id, force=True)
+    chat_id = update.effective_chat.id
+    args = " ".join(context.args).lower().strip() if context.args else ""
+    # /recompense gif → test une vidéo/gif. Sinon photo par défaut.
+    tier = "gif" if "gif" in args or "video" in args else "photo"
+    await safe_send(update.message, f"🎁 Test récompense {tier}…")
+    sent = await queue_rewards(context.bot, chat_id, [(tier, "test /recompense")], force=True)
     if not sent:
         await safe_send(update.message,
-            "❌ Aucune photo envoyée. Vérifie au moins une de ces sources :\n"
-            "• REWARD_SUBREDDITS (avec REDDIT_COOKIE pour NSFW)\n"
-            "• RULE34_TAGS (animé NSFW, free)\n"
-            "• EPORNER_QUERIES (vidéos NSFW réelles, free)\n"
-            "• REDGIFS_TAGS (GIFs NSFW courts, free)\n"
-            "• Pool /photo perso\n\n"
-            "Regarde les Deploy Logs pour la raison exacte."
+            "❌ Aucun reward envoyé. Vérifie :\n"
+            "• REWARD_THEMES (pour le QCM)\n"
+            "• RULE34_TAGS, REDGIFS_TAGS, EPORNER_QUERIES (sources)\n"
+            "• /photo pool\n\n"
+            "Logs Railway pour le détail."
         )
 
 async def handle_voice(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1905,14 +2082,31 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
                     await safe_send(update.message, quiz_question_text(new_session))
                     return
 
-            # 🎁 Récompense (1 par leçon+quiz complété)
-            # Pas de récompense en mode retry/marathon — c'est lié à la complétion d'un cycle leçon
-            if session.get("mode") not in ("retry", "marathon"):
+            # 🎁 Récompenses tierées + stack
+            mode = session.get("mode", "normal")
+            triggers = []
+            if mode == "revision":
+                triggers.append(("gif", "révision complétée"))
+            elif mode in ("normal",):
+                # leçon+quiz → photo de base
+                triggers.append(("photo", "leçon+quiz"))
+                # Bonus si quiz sans faute
+                if total > 0 and session["correct"] == total:
+                    triggers.append(("gif", "quiz sans faute"))
+                # Bonus killchain >= 10 dans cette session
+                if session.get("killchain_max", 0) >= 10:
+                    triggers.append(("gif", f"killchain {session['killchain_max']}x"))
+                # Bonus si on a passé un palier de rang (= nouvel unlock)
+                if unlock_msgs:
+                    triggers.append(("gif", "nouveau palier"))
+            # mode "retry" : pas de reward
+
+            if triggers:
                 save_progress(p)
-                await maybe_send_reward(context.bot, chat_id)
+                await queue_rewards(context.bot, chat_id, triggers)
                 p = load_progress()
 
-            if session["questions"] and session.get("mode") not in ("retry", "marathon"):
+            if session["questions"] and mode == "normal":
                 vocab = load_vocab()
                 sample_romaji = session["questions"][0]["romaji"]
                 sample_word   = next((v for v in vocab if v["romaji"] == sample_romaji), None)
@@ -2119,7 +2313,7 @@ def main():
     app.add_handler(CommandHandler("start",    cmd_start))
     app.add_handler(CommandHandler("japonais", cmd_japonais))
     app.add_handler(CommandHandler("quiz",     cmd_quiz))
-    app.add_handler(CommandHandler("marathon", cmd_marathon))
+    app.add_handler(CommandHandler(["revision", "marathon"], cmd_revision))
     app.add_handler(CommandHandler("nouveau",  cmd_nouveau))
     app.add_handler(CommandHandler("connu",    cmd_connu))
     app.add_handler(CommandHandler("rang",     cmd_rang))
@@ -2131,6 +2325,7 @@ def main():
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, handle_voice))
     app.add_handler(MessageHandler(filters.Document.ALL, handle_document))
+    app.add_handler(CallbackQueryHandler(on_reward_callback, pattern=r"^rw\|"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
 
     _conflict_count = [0]

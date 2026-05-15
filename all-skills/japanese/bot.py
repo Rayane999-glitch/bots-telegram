@@ -1035,9 +1035,11 @@ async def maybe_send_reward(bot, chat_id: int, force: bool = False) -> bool:
     async with _REWARD_LOCK:
         p = load_progress()
         today = str(date.today())
+        # Reset du compteur quotidien sur nouveau jour
+        if p.get("last_reward_date") != today:
+            p["rewards_today"] = 0
         if not force:
-            if p.get("last_reward_date") == today:
-                return False
+            # Plus de limite "1 reward / jour" — chaque leçon+quiz complété gagne sa photo
             if not p.get("today_lesson_done"):
                 return False
 
@@ -1074,10 +1076,9 @@ async def maybe_send_reward(bot, chat_id: int, force: bool = False) -> bool:
             sent = await _send_pool_reward(bot, chat_id, p)
 
         if sent:
-            # En mode 'force' (/recompense test), on ne consomme PAS le token quotidien.
-            # Le user pourra encore recevoir la récompense auto en finissant son quiz.
+            p["last_reward_date"] = today
             if not force:
-                p["last_reward_date"] = today
+                p["rewards_today"] = p.get("rewards_today", 0) + 1
             save_progress(p)
         return sent
 
@@ -1322,9 +1323,14 @@ async def cmd_rang(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if feat_lines:
         msg += f"\n\nDébloqué :\n{feat_lines}"
 
+    today = str(date.today())
+    rewards_today = p.get("rewards_today", 0) if p.get("last_reward_date") == today else 0
+    if rewards_today:
+        msg += f"\n\n🎁 Récompenses gagnées aujourd'hui : {rewards_today}"
+
     pool_count = len(p.get("reward_photos", []))
     if pool_count:
-        msg += f"\n\n🎁 Pool récompenses : {pool_count} photos"
+        msg += f"\n📦 Pool perso : {pool_count} photos"
 
     await safe_send(update.message, msg)
 

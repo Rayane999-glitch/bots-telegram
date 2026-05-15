@@ -879,7 +879,11 @@ async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) ->
             continue
 
         try:
-            await bot.send_animation(chat_id=chat_id, animation=io.BytesIO(data), caption=caption)
+            # IMPORTANT : nommer le buffer avec une extension .mp4 sinon Telegram
+            # le traite comme un application/octet-stream non-jouable au lieu d'un GIF
+            buf = io.BytesIO(data)
+            buf.name = f"redgifs_{gid}.mp4"
+            await bot.send_animation(chat_id=chat_id, animation=buf, caption=caption)
             recent = p.setdefault("recent_redgifs_ids", [])
             recent.append(gid)
             p["recent_redgifs_ids"] = recent[-100:]

@@ -730,9 +730,10 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict) -> bool:
     p["recent_reddit_post_ids"] = recent[-100:]
     return True
 
-async def _rule34_fetch_top(tag_combo: str, limit: int = 100) -> list:
+async def _rule34_fetch_top(tag_combo: str, limit: int = 100, min_score: int = 50) -> list:
     """Fetch posts from rule34.xxx for a tag combination (e.g. 'feet+blowjob').
-    Requires RULE34_API_KEY + RULE34_USER_ID env vars (free, from account options)."""
+    Requires RULE34_API_KEY + RULE34_USER_ID env vars (free, from account options).
+    Si min_score=0, on désactive le filtre qualité (utile pour les tags rares)."""
     api_key = os.getenv("RULE34_API_KEY", "").strip()
     user_id = os.getenv("RULE34_USER_ID", "").strip()
     if not api_key or not user_id:
@@ -740,8 +741,8 @@ async def _rule34_fetch_top(tag_combo: str, limit: int = 100) -> list:
         return []
 
     safe_combo = tag_combo.replace(" ", "_")
-    # score:>=50 filtre direct côté rule34 = posts ≥50 upvotes seulement (qualité)
-    tags = f"{safe_combo}+score:>=50+sort:score:desc"
+    score_clause = f"+score:>={min_score}" if min_score and min_score > 0 else ""
+    tags = f"{safe_combo}{score_clause}+sort:score:desc"
     url = (
         f"https://api.rule34.xxx/index.php?page=dapi&s=post&q=index"
         f"&limit={limit}&tags={tags}&json=1"
@@ -826,7 +827,32 @@ async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) ->
         query = random.choice(queries)
     print(f"[redgifs] query choisi: '{query}'")
     gifs = await _redgifs_search(query, limit=80)
-    print(f"[redgifs] fetched {len(gifs)} gifs")
+    print(f"[redgifs] fetched {len(gifs)} gifs (brut)")
+
+    # ── Filtre strict par tag : on garde uniquement les gifs avec le theme
+    # dans leur array tags. RedGifs search_text est trop permissif (résultats
+    # à peine liés), donc on resserre côté client. ──
+    if gifs and query:
+        q_low = query.lower().strip().replace("_", " ")
+        q_alt = q_low.replace(" ", "_")
+        def _tag_match(g):
+            tags = [t.lower() for t in (g.get("tags") or [])]
+            return q_low in tags or q_alt in tags
+        def _tag_loose(g):
+            tags = [t.lower() for t in (g.get("tags") or [])]
+            return any(q_low in t or q_alt in t for t in tags)
+
+        strict = [g for g in gifs if _tag_match(g)]
+        loose  = [g for g in gifs if _tag_loose(g)]
+        if strict:
+            gifs = strict
+            print(f"[redgifs] strict tag match: {len(gifs)} gifs gardés")
+        elif loose:
+            gifs = loose
+            print(f"[redgifs] loose tag match: {len(gifs)} gifs gardés")
+        else:
+            print(f"[redgifs] aucun gif ne match le tag exactement — fallback résultats bruts")
+
     if not gifs:
         return False
 
@@ -1024,7 +1050,11 @@ async def _send_rule34_reward(bot, chat_id: int, p: dict, theme: str = None) -> 
         combo = random.choice(combos)
     print(f"[rule34] tag combo choisi: '{combo}'")
     posts = await _rule34_fetch_top(combo, limit=100)
-    print(f"[rule34] fetched {len(posts)} posts pour '{combo}'")
+    print(f"[rule34] fetched {len(posts)} posts pour '{combo}' (score≥50)")
+    if not posts:
+        # Retry sans filtre qualité — tag peut-être rare
+        posts = await _rule34_fetch_top(combo, limit=100, min_score=0)
+        print(f"[rule34] retry sans filtre score: {len(posts)} posts")
     if not posts:
         return False
 
@@ -1140,7 +1170,7 @@ async def _send_pool_reward(bot, chat_id: int, p: dict) -> bool:
         print(f"Pool reward send error: {e}")
         return False
 
-PHOTO_SOURCES = ("rule34", "eporner")   # statiques (drawings, thumbs)
+PHOTO_SOURCES = ("rule34", "eporner")   # ORDRE FIXE : rule34 prioritaire, eporner fallback
 GIF_SOURCES   = ("redgifs",)             # animés (MP4 lus en GIF par Telegram)
 
 
@@ -1168,9 +1198,9 @@ def _reward_themes() -> list:
 
 async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str = None) -> bool:
     """Envoie 1 reward d'un tier donné. Si theme fourni, l'utilise comme tag/query.
-    Sinon retombe sur les env vars (RULE34_TAGS, etc.) en mode random."""
+    Sinon retombe sur les env vars (RULE34_TAGS, etc.) en mode random.
+    Ordre des sources FIXE pour respecter la priorité (rule34 avant eporner pour photo)."""
     sources = list(PHOTO_SOURCES if tier == "photo" else GIF_SOURCES)
-    random.shuffle(sources)
     for src in sources:
         if src == "rule34":
             if await _send_rule34_reward(bot, chat_id, p, theme=theme):

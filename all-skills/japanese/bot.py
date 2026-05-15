@@ -685,7 +685,7 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict) -> bool:
     if not subs:
         return False
     allow_nsfw  = os.getenv("REWARD_NSFW", "0") == "1"
-    time_range  = os.getenv("REWARD_TIME_RANGE", "week")
+    time_range  = os.getenv("REWARD_TIME_RANGE", "year")
     sub = random.choice(subs)
     posts = await _reddit_fetch_top(sub, time_range=time_range, limit=25)
     if not posts:
@@ -929,7 +929,7 @@ async def _eporner_fetch_top(query: str, limit: int = 50) -> list:
         "per_page": str(limit),
         "page": "1",
         "thumbsize": "big",
-        "order": "top-weekly",
+        "order": "top-monthly",
         "format": "json",
         "lq": "0",
     }
@@ -998,7 +998,7 @@ async def _send_eporner_reward(bot, chat_id: int, p: dict, theme: str = None) ->
         views = v.get("views") or 0
         rate = v.get("rate") or "0"
         length = v.get("length_min") or ""
-        caption_parts = [f"🎁 eporner — top semaine '{query}'", f"📺 {title}"]
+        caption_parts = [f"🎁 eporner — top mois '{query}'", f"📺 {title}"]
         if length:
             caption_parts.append(f"⏱ {length} · 👁 {views:,} · ⭐ {rate}%")
         else:

@@ -1100,26 +1100,45 @@ async def cmd_japonais(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     p     = load_progress()
     vocab = load_vocab()
+    chat_id = update.effective_chat.id
 
     streak_ok = update_streak(p)
     if not streak_ok:
         await safe_send(update.message, "💔 Streak perdu… mais on repart ! 🔥 1 jour")
 
-    if p.get("today_lesson_done") and p.get("today_words") and p.get("last_lesson_date") == str(date.today()):
-        today_words = [v for v in vocab if v["romaji"] in p["today_words"]]
-    else:
-        p["today_lesson_done"] = False
-        p["today_words"]       = []
-        today_words = select_words(p, vocab, 5)
-        p["today_words"] = [w["romaji"] for w in today_words]
-        mark_seen(p, today_words)
+    # Si une leçon est déjà active aujourd'hui, on la "rotate" : ses mots
+    # deviennent la nouvelle prev pour le quiz qui va suivre (= tu vas être
+    # quizzé sur ce que tu viens d'apprendre quelques minutes plus tôt).
+    same_day_repeat = (
+        p.get("today_words")
+        and p.get("last_lesson_date") == str(date.today())
+        and p.get("today_lesson_done")
+    )
+    if same_day_repeat:
+        p["prev_lesson_words"] = p["today_words"][:]
 
-        p["weekly_stats"].setdefault("words_learned", 0)
-        p["weekly_stats"]["words_learned"] += len([w for w in today_words if p["words"].get(w["romaji"], {}).get("total_correct", 0) == 0])
+    # On génère TOUJOURS une nouvelle leçon — multi-leçons par jour OK
+    p["today_words"] = []
+    today_words = select_words(p, vocab, 5)
+    p["today_words"] = [w["romaji"] for w in today_words]
+    mark_seen(p, today_words)
 
-    await safe_send(update.message, stats_line(p))
+    p["weekly_stats"].setdefault("words_learned", 0)
+    p["weekly_stats"]["words_learned"] += len([
+        w for w in today_words
+        if p["words"].get(w["romaji"], {}).get("total_correct", 0) == 0
+    ])
+
+    # Annule tout quiz en cours avant de proposer la nouvelle leçon
+    if chat_id in quiz_sessions:
+        quiz_sessions.pop(chat_id, None)
+
+    intro = stats_line(p)
+    if same_day_repeat:
+        intro += "\n\n🔁 Nouvelle session — la leçon précédente devient ton quiz."
+    await safe_send(update.message, intro)
     try:
-        await context.bot.send_chat_action(update.effective_chat.id, ChatAction.TYPING)
+        await context.bot.send_chat_action(chat_id, ChatAction.TYPING)
     except Exception:
         pass
 
@@ -1128,17 +1147,22 @@ async def cmd_japonais(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     p["today_lesson_done"] = True
 
+    # Quiz sur prev_lesson_words : soit hier, soit la leçon d'il y a 5 min
     prev = [v for v in vocab if v["romaji"] in p.get("prev_lesson_words", [])]
     if prev:
         await asyncio.sleep(1)
-        await safe_send(update.message, "📝 Quiz sur les mots d'hier !")
+        label = "📝 Quiz sur la leçon précédente !" if same_day_repeat else "📝 Quiz sur les mots d'hier !"
+        await safe_send(update.message, label)
         await asyncio.sleep(0.5)
-        session = quiz_start(update.effective_chat.id, prev)
-        # Update prev_lesson_words to today's words now that quiz on old words is starting
+        session = quiz_start(chat_id, prev)
+        # Une fois le quiz démarré, on met prev = today pour la prochaine itération
         p["prev_lesson_words"] = p["today_words"][:]
         await safe_send(update.message, quiz_question_text(session))
     else:
-        await safe_send(update.message, "📝 Pas de quiz aujourd'hui — première leçon !\nReviens demain pour être testé. 💪")
+        await safe_send(update.message,
+            "📝 Première leçon — pas de quiz cette fois.\n"
+            "Refais /japonais quand tu te sens prêt et tu seras testé dessus. 💪"
+        )
         p["prev_lesson_words"] = p["today_words"][:]
 
     save_progress(p)
@@ -1362,7 +1386,8 @@ async def cmd_mot(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def cmd_aide(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await safe_send(update.message,
         "🎌 Sensei — Commandes\n\n"
-        "/japonais — leçon du jour (5 mots) + quiz d'hier\n"
+        "/japonais — nouvelle leçon (5 mots) + quiz sur la précédente\n"
+        "    Tu peux enchaîner plusieurs leçons d'affilée pour progresser plus vite\n"
         "/quiz — quiz rapide sur tes mots en cours\n"
         "/rang — ton rang, streak et stats\n"
         "/mot <terme> — chercher un mot (romaji ou français)\n"

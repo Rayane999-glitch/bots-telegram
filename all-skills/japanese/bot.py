@@ -1148,23 +1148,30 @@ async def cmd_japonais(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     p["today_lesson_done"] = True
 
-    # Quiz sur prev_lesson_words : soit hier, soit la leçon d'il y a 5 min
-    prev = [v for v in vocab if v["romaji"] in p.get("prev_lesson_words", [])]
-    if prev:
-        await asyncio.sleep(1)
-        label = "📝 Quiz sur la leçon précédente !" if same_day_repeat else "📝 Quiz sur les mots d'hier !"
-        await safe_send(update.message, label)
-        await asyncio.sleep(0.5)
-        session = quiz_start(chat_id, prev)
-        # Une fois le quiz démarré, on met prev = today pour la prochaine itération
-        p["prev_lesson_words"] = p["today_words"][:]
-        await safe_send(update.message, quiz_question_text(session))
-    else:
-        await safe_send(update.message,
-            "📝 Première leçon — pas de quiz cette fois.\n"
-            "Refais /japonais quand tu te sens prêt et tu seras testé dessus. 💪"
+    # Quiz combiné : nouveaux mots (5) + leçon précédente (5) → 10 max
+    # Interleaved practice : prouvé plus efficace que blocked practice
+    new_romaji = {w["romaji"] for w in today_words}
+    prev_romaji = set(p.get("prev_lesson_words", [])) - new_romaji
+    prev_words = [v for v in vocab if v["romaji"] in prev_romaji]
+
+    quiz_words = list(today_words) + prev_words
+    random.shuffle(quiz_words)
+    quiz_words = quiz_words[:10]  # cap pour rester gérable
+
+    await asyncio.sleep(1)
+    if prev_words:
+        label = (
+            f"📝 Quiz mixte — {len(quiz_words)} mots "
+            f"({len(today_words)} nouveaux + {len(prev_words)} précédents)"
         )
-        p["prev_lesson_words"] = p["today_words"][:]
+    else:
+        label = f"📝 Quiz sur la leçon — {len(quiz_words)} mots"
+    await safe_send(update.message, label)
+    await asyncio.sleep(0.5)
+    session = quiz_start(chat_id, quiz_words)
+    # On rotate prev → today pour la prochaine itération
+    p["prev_lesson_words"] = p["today_words"][:]
+    await safe_send(update.message, quiz_question_text(session))
 
     save_progress(p)
 

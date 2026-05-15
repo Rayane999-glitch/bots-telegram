@@ -200,6 +200,9 @@ def _auth(update: Update) -> bool:
 # ── Commandes ────────────────────────────────────────────────────────────────────
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not _auth(update):
+        await update.message.reply_text("Ce bot n'est pas public.")
+        return
     await update.message.reply_text(
         "👋 *Alfred — Assistant IA*\n\n"
         "/brief — briefing du matin\n"

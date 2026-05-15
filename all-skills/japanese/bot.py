@@ -1395,6 +1395,10 @@ async def maybe_send_reward(bot, chat_id: int, force: bool = False) -> bool:
 # ── Command handlers ─────────────────────────────────────────────────────────────
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # Bot privé : on ne révèle rien à quelqu'un qui n'est pas autorisé
+    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+        await update.message.reply_text("Ce bot n'est pas public.")
+        return
     await safe_send(update.message,
         "🎌 Sensei — Japonais\n\n"
         "/japonais — leçon du jour + quiz d'hier\n"
@@ -1761,6 +1765,9 @@ async def cmd_mot(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await safe_send(update.message, f"📖 {resp}")
 
 async def cmd_aide(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # Bot privé : pas de leak de la liste des commandes à quelqu'un d'extérieur
+    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+        return
     await safe_send(update.message,
         "🎌 Sensei — Commandes\n\n"
         "/japonais — nouvelle leçon (5 mots) + quiz mixte (nouveaux+précédents)\n"

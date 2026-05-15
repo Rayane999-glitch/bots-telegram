@@ -201,30 +201,69 @@ def mark_seen(p: dict, words: list):
                 "next_review": str(date.today() + timedelta(days=1)),
             }
 
-def update_after_quiz(p: dict, romaji: str, correct: bool):
+def update_after_quiz(p: dict, romaji: str, result, direction: str = None):
+    """Mise à jour SM-2-inspired du mot après quiz.
+    result: True (correct), False (raté), 'hint' (correct avec indice = quality 3 SM-2).
+    direction: 'fr_to_jp' ou 'jp_to_fr' pour tracker la performance par sens.
+    """
     today = str(date.today())
-    w = p["words"].setdefault(romaji, {
-        "status": "learning", "correct_streak": 0,
-        "total_correct": 0, "total_wrong": 0,
-        "last_seen": today, "next_review": today,
-    })
-    if correct:
-        w["total_correct"] = w.get("total_correct", 0) + 1
-        w["correct_streak"] = w.get("correct_streak", 0) + 1
-        cs = w["correct_streak"]
-        if cs >= 3:
-            w["status"]      = "mastered"
-            w["next_review"] = str(date.today() + timedelta(days=30))
-        elif cs == 2:
-            w["next_review"] = str(date.today() + timedelta(days=7))
-        else:
-            w["next_review"] = str(date.today() + timedelta(days=3))
+    w = p["words"].setdefault(romaji, {})
+    w.setdefault("status", "learning")
+    w.setdefault("correct_streak", 0)
+    w.setdefault("total_correct", 0)
+    w.setdefault("total_wrong", 0)
+    w.setdefault("last_seen", today)
+    w.setdefault("next_review", today)
+    w.setdefault("interval_days", 1)
+    w.setdefault("ef", 2.5)
+    w.setdefault("repetitions", 0)
+
+    # Stats par direction (pour mode adaptive)
+    if direction in ("fr_to_jp", "jp_to_fr"):
+        w[f"{direction}_total"] = w.get(f"{direction}_total", 0) + 1
+        if result is True or result == "hint":
+            w[f"{direction}_correct"] = w.get(f"{direction}_correct", 0) + 1
+
+    # Qualité SM-2 : 1 = wrong, 3 = correct avec hint, 4 = correct normal
+    if result is False:
+        q = 1
+    elif result == "hint":
+        q = 3
     else:
-        w["total_wrong"]    = w.get("total_wrong", 0) + 1
+        q = 4
+
+    if q < 3:
+        # Échec : reset complet de l'interval
+        w["repetitions"]    = 0
+        w["interval_days"]  = 1
         w["correct_streak"] = 0
+        w["total_wrong"]    = w.get("total_wrong", 0) + 1
         w["status"]         = "learning"
-        w["next_review"]    = str(date.today() + timedelta(days=1))
-    w["last_seen"] = today
+    else:
+        # Réussite : SM-2 progression
+        w["correct_streak"] = w.get("correct_streak", 0) + 1
+        w["total_correct"]  = w.get("total_correct", 0) + 1
+        w["repetitions"]    = w.get("repetitions", 0) + 1
+
+        # Mise à jour de l'ease factor
+        ef = w.get("ef", 2.5)
+        ef = ef + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02))
+        w["ef"] = round(max(1.3, ef), 3)
+
+        # Nouvel intervalle
+        if w["repetitions"] == 1:
+            w["interval_days"] = 1
+        elif w["repetitions"] == 2:
+            w["interval_days"] = 3
+        else:
+            w["interval_days"] = max(1, round(w["interval_days"] * w["ef"]))
+
+        # "Mastered" quand l'intervalle dépasse 30 jours ET streak ≥ 4
+        if w["interval_days"] >= 30 and w["correct_streak"] >= 4:
+            w["status"] = "mastered"
+
+    w["last_seen"]   = today
+    w["next_review"] = str(date.today() + timedelta(days=int(w["interval_days"])))
 
 def update_streak(p: dict) -> bool:
     today     = str(date.today())
@@ -377,13 +416,46 @@ Format simple, émojis, motivant, 120 mots max. Évite le Markdown complexe.""",
 
 quiz_sessions: dict = {}
 
+def _choose_direction(stats: dict) -> str:
+    """Adaptative : pour un mot bien connu dans un sens, on demande dans l'autre.
+    70% du temps on cible la direction la plus faible, 30% random pour variété."""
+    fr_jp_t = stats.get("fr_to_jp_total", 0)
+    jp_fr_t = stats.get("jp_to_fr_total", 0)
+    if fr_jp_t < 2 and jp_fr_t < 2:
+        # Nouveau mot, biais léger vers fr_to_jp (production)
+        return "fr_to_jp" if random.random() > 0.4 else "jp_to_fr"
+    fr_jp_rate = stats.get("fr_to_jp_correct", 0) / max(1, fr_jp_t)
+    jp_fr_rate = stats.get("jp_to_fr_correct", 0) / max(1, jp_fr_t)
+    if random.random() < 0.7:
+        # Cible la direction faible
+        return "fr_to_jp" if fr_jp_rate <= jp_fr_rate else "jp_to_fr"
+    return random.choice(["fr_to_jp", "jp_to_fr"])
+
 def quiz_start(chat_id: int, words: list, mode: str = "normal") -> dict:
+    p = load_progress()
+    word_stats = p.get("words", {})
     questions = []
     for w in words:
-        direction = "fr_to_jp" if random.random() > 0.3 else "jp_to_fr"
-        questions.append({"romaji": w["romaji"], "french": w["french"], "direction": direction})
+        stats = word_stats.get(w["romaji"], {})
+        direction = _choose_direction(stats)
+        questions.append({
+            "romaji": w["romaji"],
+            "french": w["french"],
+            "direction": direction,
+            "hint_used": False,
+        })
     random.shuffle(questions)
-    session = {"questions": questions, "index": 0, "correct": 0, "wrong": [], "active": True, "mode": mode}
+    session = {
+        "questions": questions,
+        "index": 0,
+        "correct": 0,
+        "wrong": [],
+        "active": True,
+        "mode": mode,
+        "killchain": 0,
+        "hints_used_count": 0,
+        "retry_round": 0,
+    }
     quiz_sessions[chat_id] = session
     return session
 
@@ -463,7 +535,15 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple:
     if not ok:
         session["wrong"].append(q["romaji"])
 
-    update_after_quiz(p, q["romaji"], ok)
+    # Killchain : streak de bonnes réponses consécutives dans CETTE session
+    if ok:
+        session["killchain"] = session.get("killchain", 0) + 1
+    else:
+        session["killchain"] = 0
+
+    # SRS update : "hint" si on a aidé pour cette question
+    result_for_srs = "hint" if (ok and q.get("hint_used")) else ok
+    update_after_quiz(p, q["romaji"], result_for_srs, direction=q["direction"])
 
     if q["direction"] == "fr_to_jp":
         fb = f"Correct ! {q['romaji']} = {q['french']}" if ok else f"Raté — {q['french']} = {q['romaji']}"
@@ -471,6 +551,19 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple:
         fb = f"Correct ! {q['romaji']} = {q['french']}" if ok else f"Raté — {q['romaji']} = {q['french']}"
 
     prefix = "✅" if ok else "❌"
+    if ok and q.get("hint_used"):
+        fb += " 💡"  # marqueur indice utilisé
+    if ok and session["killchain"] >= 3:
+        chain = session["killchain"]
+        if chain >= 20:
+            badge = f"🏆 ON FIRE x{chain}"
+        elif chain >= 10:
+            badge = f"💥 KILLCHAIN x{chain}"
+        elif chain >= 5:
+            badge = f"🔥 x{chain}"
+        else:
+            badge = f"🔥 x{chain}"
+        fb += f"  ·  {badge}"
     return ok, f"{prefix} {fb}"
 
 # ── Reward photos ────────────────────────────────────────────────────────────────
@@ -1194,6 +1287,47 @@ async def cmd_quiz(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await safe_send(update.message, quiz_question_text(session))
     save_progress(p)
 
+async def cmd_marathon(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Session pure pratique : N mots random tirés de tout ton corpus (learning + mastered)."""
+    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+        return
+
+    n = 20
+    if context.args:
+        try:
+            n = max(5, min(50, int(context.args[0])))
+        except (ValueError, IndexError):
+            pass
+
+    p     = load_progress()
+    vocab = load_vocab()
+    seen_words = p.get("words", {})
+
+    # On inclut learning ET mastered → vraie révision longue durée
+    pool = [
+        v for v in vocab
+        if v["romaji"] in seen_words
+        and seen_words[v["romaji"]].get("status") in ("learning", "mastered")
+    ]
+    if not pool:
+        await safe_send(update.message, "Tu n'as encore aucun mot dans ton corpus. Fais /japonais d'abord !")
+        return
+
+    words = random.sample(pool, min(n, len(pool)))
+    chat_id = update.effective_chat.id
+    # Tue tout quiz en cours
+    if chat_id in quiz_sessions:
+        quiz_sessions.pop(chat_id, None)
+    session = quiz_start(chat_id, words, mode="marathon")
+    await safe_send(update.message,
+        f"🏃 Marathon — {len(words)} mots\n"
+        "Random parmi tes mots learning + mastered.\n"
+        "Astuce : tape ? pour un indice si tu bloques."
+    )
+    await asyncio.sleep(0.4)
+    await safe_send(update.message, quiz_question_text(session))
+    save_progress(p)
+
 async def cmd_nouveau(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
         return
@@ -1399,9 +1533,11 @@ async def cmd_mot(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def cmd_aide(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await safe_send(update.message,
         "🎌 Sensei — Commandes\n\n"
-        "/japonais — nouvelle leçon (5 mots) + quiz sur la précédente\n"
+        "/japonais — nouvelle leçon (5 mots) + quiz mixte (nouveaux+précédents)\n"
         "    Tu peux enchaîner plusieurs leçons d'affilée pour progresser plus vite\n"
-        "/quiz — quiz rapide sur tes mots en cours\n"
+        "/quiz — quiz rapide sur tes mots en cours (10 mots)\n"
+        "/marathon [N] — session pratique sur N mots aléatoires (def 20, max 50)\n"
+        "    Pendant un quiz, tape ? pour avoir un indice (compte comme partiel)\n"
         "/rang — ton rang, streak et stats\n"
         "/mot <terme> — chercher un mot (romaji ou français)\n"
         "/nouveau romaji : trad — ajouter un mot en priorité\n"
@@ -1602,6 +1738,25 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ── Quiz actif ──
     if chat_id in quiz_sessions and quiz_sessions[chat_id].get("active"):
         session = quiz_sessions[chat_id]
+
+        # ── Indice : ? ou "indice" pendant le quiz ──
+        if text.strip() in ("?", "??", "indice", "/indice"):
+            q = session["questions"][session["index"]]
+            if q["direction"] == "fr_to_jp":
+                target = q["romaji"]
+                cut = max(2, len(target) // 2)
+                hint = target[:cut] + "…"
+                hint_msg = f"💡 Astuce : commence par {hint}"
+            else:
+                first_part = (q["french"].split("/")[0] if q["french"] else "").strip()
+                cut = max(1, len(first_part) // 2)
+                hint = first_part[:cut] + "…"
+                hint_msg = f"💡 Astuce : {hint}"
+            q["hint_used"] = True
+            session["hints_used_count"] = session.get("hints_used_count", 0) + 1
+            await safe_send(update.message, hint_msg)
+            return  # ne pas avancer, on attend la vraie réponse
+
         old_mastered = count_mastered(p)
         ok, feedback = quiz_check(session, text, p)
         session["index"] += 1
@@ -1637,12 +1792,34 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await asyncio.sleep(0.5)
                 await safe_send(update.message, umsg)
 
-            # 🎁 Récompense quotidienne (leçon + quiz)
-            save_progress(p)
-            await maybe_send_reward(context.bot, chat_id)
-            p = load_progress()
+            # ── Mode erreurs : relance automatique sur les mots ratés (Anki-like) ──
+            # On limite à 3 tours max pour pas de loop infini, et on ne déclenche
+            # plus de retry si on est déjà dans le 3e tour.
+            wrong_romaji = list(dict.fromkeys(session.get("wrong", [])))  # dedupe en gardant l'ordre
+            retry_round  = session.get("retry_round", 0)
+            if wrong_romaji and retry_round < 3:
+                vocab = load_vocab()
+                retry_words = [v for v in vocab if v["romaji"] in wrong_romaji]
+                if retry_words:
+                    await asyncio.sleep(1)
+                    await safe_send(update.message,
+                        f"🔁 Rattrapage tour {retry_round + 1}/3 — {len(retry_words)} mot(s) à reprendre"
+                    )
+                    await asyncio.sleep(0.5)
+                    new_session = quiz_start(chat_id, retry_words, mode="retry")
+                    new_session["retry_round"] = retry_round + 1
+                    save_progress(p)
+                    await safe_send(update.message, quiz_question_text(new_session))
+                    return
 
-            if session["questions"]:
+            # 🎁 Récompense (1 par leçon+quiz complété)
+            # Pas de récompense en mode retry/marathon — c'est lié à la complétion d'un cycle leçon
+            if session.get("mode") not in ("retry", "marathon"):
+                save_progress(p)
+                await maybe_send_reward(context.bot, chat_id)
+                p = load_progress()
+
+            if session["questions"] and session.get("mode") not in ("retry", "marathon"):
                 vocab = load_vocab()
                 sample_romaji = session["questions"][0]["romaji"]
                 sample_word   = next((v for v in vocab if v["romaji"] == sample_romaji), None)
@@ -1849,6 +2026,7 @@ def main():
     app.add_handler(CommandHandler("start",    cmd_start))
     app.add_handler(CommandHandler("japonais", cmd_japonais))
     app.add_handler(CommandHandler("quiz",     cmd_quiz))
+    app.add_handler(CommandHandler("marathon", cmd_marathon))
     app.add_handler(CommandHandler("nouveau",  cmd_nouveau))
     app.add_handler(CommandHandler("connu",    cmd_connu))
     app.add_handler(CommandHandler("rang",     cmd_rang))

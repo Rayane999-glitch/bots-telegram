@@ -885,7 +885,8 @@ async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) ->
         likes    = g.get("likes", 0) or 0
         views    = g.get("views", 0) or 0
         duration = int(g.get("duration", 0) or 0)
-        caption  = f"🎁 redgifs — top '{query}'\n💗 {likes:,} · 👁 {views:,} · ⏱ {duration}s"
+        watch_url = f"https://www.redgifs.com/watch/{gid}"
+        caption  = f"🎁 redgifs — top '{query}'\n💗 {likes:,} · 👁 {views:,} · ⏱ {duration}s\n🔗 {watch_url}"
 
         try:
             async with httpx.AsyncClient(timeout=30, headers={"User-Agent": _REDDIT_UA}) as client:
@@ -1136,7 +1137,8 @@ async def _send_rule34_reward(bot, chat_id: int, p: dict, theme: str = None) -> 
             _blacklist_post(pid)
             continue
 
-        caption = f"🎁 rule34 — {combo.replace('+', ', ')}\n⬆️ {score} score"
+        post_url = f"https://rule34.xxx/index.php?page=post&s=view&id={pid}"
+        caption = f"🎁 rule34 — {combo.replace('+', ', ')}\n⬆️ {score} score\n🔗 {post_url}"
         try:
             await bot.send_photo(chat_id=chat_id, photo=io.BytesIO(data), caption=caption)
             recent = p.setdefault("recent_rule34_ids", [])
@@ -2137,11 +2139,11 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
                     t.append(("photo", "leçon+quiz"))
                     if total > 0 and session["correct"] == total:
                         t.append(("gif", "quiz sans faute"))
-                    if session.get("killchain_max", 0) >= 10:
-                        t.append(("gif", f"killchain {session['killchain_max']}x"))
                     if unlock_msgs:
                         t.append(("gif", "nouveau palier"))
-                # mode "retry" sans hérité → pas de reward
+                # Killchain bonus s'applique à TOUS les modes (sauf retry inhérité)
+                if mode in ("normal", "revision") and session.get("killchain_max", 0) >= 10:
+                    t.append(("gif", f"killchain {session['killchain_max']}x"))
                 session["pending_triggers"] = t
 
             # ── Mode erreurs : relance automatique sur les mots ratés (Anki-like) ──
@@ -2251,11 +2253,31 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
         romaji              = p["awaiting_production"]
         p["awaiting_production"] = None
         save_progress(p)
-        correction = ask_groq(
-            f"L'apprenant a essayé une phrase avec '{romaji}' : '{text}'\nCorrige gentiment, montre la version correcte en romaji + hiragana, encourage en 3 lignes max. Évite le Markdown complexe.",
-            "Prof de japonais bienveillant. Court, positif, précis."
+
+        # 1) Demande à Groq UNIQUEMENT la phrase corrigée en romaji (1 ligne)
+        corrected_romaji = ask_groq(
+            f"L'apprenant a essayé : '{text}' (mot ciblé : '{romaji}').\n"
+            "Donne UNIQUEMENT la phrase corrigée en romaji (Hepburn), sans guillemets, "
+            "sans préfixe, sans explication. Juste la phrase.",
+            "Prof de japonais. Réponds avec uniquement la phrase corrigée en romaji.",
+            max_tokens=120,
+        ).strip().strip('"').strip("'").splitlines()[0].strip()
+
+        # 2) Convertit romaji → hiragana en local (déterministe, garanti d'afficher qqch)
+        try:
+            import jaconv
+            corrected_hira = jaconv.alphabet2kana(corrected_romaji)
+        except Exception:
+            corrected_hira = "(conversion auto indisponible)"
+
+        # 3) Construit la réponse manuellement
+        msg = (
+            "✍️ Version correcte :\n"
+            f"📝 {corrected_romaji}\n"
+            f"🇯🇵 {corrected_hira}\n\n"
+            "Continue, tu progresses ! 💪"
         )
-        await safe_send(update.message, correction)
+        await safe_send(update.message, msg)
         return
 
     # ── Question japonais libre ──
@@ -2290,12 +2312,32 @@ async def push_morning_lesson(bot: Bot):
         lesson = generate_lesson(words, p, p.get("last_quiz_results"))
         await safe_send(bot, f"{stats_line(p)}\n\n{lesson}")
 
-        prev = [v for v in vocab if v["romaji"] in p.get("prev_lesson_words", [])]
-        if prev:
-            session = quiz_start(int(TELEGRAM_CHAT_ID), prev)
-            await safe_send(bot, f"Quiz du matin !\n\n{quiz_question_text(session)}")
+        # Quiz combiné : 5 nouveaux + 5 précédents (même logique que cmd_japonais)
+        new_romaji = {w["romaji"] for w in words}
+        prev_romaji = set(p.get("prev_lesson_words", [])) - new_romaji
+        prev_words = [v for v in vocab if v["romaji"] in prev_romaji]
+        quiz_words = list(words) + prev_words
+        if len(quiz_words) < 10:
+            already = {w["romaji"] for w in quiz_words}
+            extras = [
+                v for v in vocab
+                if v["romaji"] in p.get("words", {})
+                and p["words"][v["romaji"]].get("status") in ("learning", "mastered")
+                and v["romaji"] not in already
+            ]
+            random.shuffle(extras)
+            quiz_words.extend(extras[:10 - len(quiz_words)])
+        random.shuffle(quiz_words)
+        quiz_words = quiz_words[:10]
 
-        # Update prev_lesson_words to today's words so tomorrow's quiz uses today's words
+        if quiz_words:
+            session = quiz_start(int(TELEGRAM_CHAT_ID), quiz_words)
+            label = (
+                f"📝 Quiz du matin — {len(quiz_words)} mots"
+                + (f" ({len(words)} nouveaux + {len(prev_words)} précédents)" if prev_words else "")
+            )
+            await safe_send(bot, f"{label}\n\n{quiz_question_text(session)}")
+
         p["prev_lesson_words"] = p["today_words"][:]
         p["today_lesson_done"] = True
         save_progress(p)

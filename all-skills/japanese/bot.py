@@ -502,8 +502,10 @@ def quiz_start(chat_id: int, words: list, mode: str = "normal") -> dict:
         "active": True,
         "mode": mode,
         "killchain": 0,
+        "killchain_max": 0,
         "hints_used_count": 0,
         "retry_round": 0,
+        "all_answers_hiragana": True,  # bascule à False dès qu'une réponse n'a pas d'hiragana
     }
     quiz_sessions[chat_id] = session
     return session
@@ -623,11 +625,13 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple:
     if ok:
         session["killchain"] = session.get("killchain", 0) + 1
         session["killchain_max"] = max(session.get("killchain_max", 0), session["killchain"])
-        # Bonus tracking : réponse correcte en hiragana
-        if _has_hiragana(raw_answer):
-            session["hiragana_correct_count"] = session.get("hiragana_correct_count", 0) + 1
     else:
         session["killchain"] = 0
+
+    # Bonus tracking : flag "toutes mes réponses sont en hiragana"
+    # Init True dans quiz_start. Bascule à False dès qu'une réponse n'a pas d'hiragana.
+    if not _has_hiragana(raw_answer):
+        session["all_answers_hiragana"] = False
 
     # SRS update : "hint" si on a aidé pour cette question
     result_for_srs = "hint" if (ok and q.get("hint_used")) else ok
@@ -1928,10 +1932,20 @@ async def cmd_recompense(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     chat_id = update.effective_chat.id
     args = " ".join(context.args).lower().strip() if context.args else ""
-    # /recompense gif → test une vidéo/gif. Sinon photo par défaut.
-    tier = "gif" if "gif" in args or "video" in args else "photo"
-    await safe_send(update.message, f"🎁 Test récompense {tier}…")
-    sent = await queue_rewards(context.bot, chat_id, [(tier, "test /recompense")], force=True)
+
+    if "video" in args or "eporner" in args or "jav" in args:
+        await safe_send(update.message, "🎁 Test bonus vidéo JAV…")
+        bonus = dict(HIRAGANA_BONUS)
+        bonus["reason"] = "test /recompense video"
+        triggers = [bonus]
+    elif "gif" in args:
+        await safe_send(update.message, "🎁 Test récompense gif…")
+        triggers = [("gif", "test /recompense gif")]
+    else:
+        await safe_send(update.message, "🎁 Test récompense photo…")
+        triggers = [("photo", "test /recompense")]
+
+    sent = await queue_rewards(context.bot, chat_id, triggers, force=True)
     if not sent:
         await safe_send(update.message,
             "❌ Aucun reward envoyé. Vérifie :\n"
@@ -2263,20 +2277,35 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
             mode = session.get("mode", "normal")
             if "pending_triggers" not in session:
                 t = []
-                if mode == "revision":
-                    t.append(("gif", "révision complétée"))
-                elif mode == "normal":
+                if mode == "normal":
                     t.append(("photo", "leçon+quiz"))
                     if total > 0 and session["correct"] == total:
                         t.append(("gif", "quiz sans faute"))
                     if unlock_msgs:
                         t.append(("gif", "nouveau palier"))
-                # Killchain bonus s'applique à TOUS les modes (sauf retry inhérité)
-                if mode in ("normal", "revision") and session.get("killchain_max", 0) >= 10:
-                    t.append(("gif", f"killchain {session['killchain_max']}x"))
-                # Bonus hiragana : ≥1 réponse correcte en hiragana → reward custom
-                if mode in ("normal", "revision") and session.get("hiragana_correct_count", 0) >= 1:
-                    t.append(dict(HIRAGANA_BONUS))
+                elif mode == "revision":
+                    t.append(("gif", "révision complétée"))
+                elif mode == "boss":
+                    t.append(("photo", "Boss du samedi ⚔️"))
+                    t.append(("gif", "Bonus Boss"))
+
+                # Bonuses cross-mode (sauf retry qui hérite)
+                if mode in ("normal", "revision", "boss"):
+                    if session.get("killchain_max", 0) >= 10:
+                        t.append(("gif", f"killchain {session['killchain_max']}x"))
+
+                    # Bonus vidéo JAV : déclenché par hiragana-only OU boss perfect.
+                    # Dédup : si les 2 sont vraies, 1 seul bonus avec raison combinée.
+                    bonus_reasons = []
+                    if session.get("all_answers_hiragana") and total > 0:
+                        bonus_reasons.append("toutes en hiragana")
+                    if mode == "boss" and total > 0 and session["correct"] == total:
+                        bonus_reasons.append("Boss perfect")
+                    if bonus_reasons:
+                        bonus = dict(HIRAGANA_BONUS)
+                        bonus["reason"] = " + ".join(bonus_reasons)
+                        t.append(bonus)
+
                 session["pending_triggers"] = t
 
             # ── Mode erreurs : relance automatique sur les mots ratés (Anki-like) ──

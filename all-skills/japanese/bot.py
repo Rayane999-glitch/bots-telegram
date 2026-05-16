@@ -88,12 +88,33 @@ def load_progress() -> dict:
     if os.path.exists(PROGRESS_FILE):
         try:
             with open(PROGRESS_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
+                p = json.load(f)
         except (json.JSONDecodeError, OSError) as e:
             print(f"Erreur load_progress ({e}), réinitialisation")
+            return _init_progress()
+        # Restore in-memory quiz_sessions au 1er load après restart (mémoire vide).
+        # Permet à un quiz lancé avant un redeploy Railway de survivre au container restart.
+        try:
+            raw = p.get("_quiz_sessions", {})
+            if raw and not quiz_sessions:
+                for k, v in raw.items():
+                    try:
+                        quiz_sessions[int(k)] = v
+                    except (TypeError, ValueError):
+                        pass
+                if quiz_sessions:
+                    print(f"[startup] {len(quiz_sessions)} quiz session(s) restaurée(s) depuis progress.json")
+        except Exception as e:
+            print(f"Erreur restore quiz_sessions: {e}")
+        return p
     return _init_progress()
 
 def save_progress(p: dict):
+    # Mirror in-memory quiz_sessions sur disque avant écriture
+    try:
+        p["_quiz_sessions"] = {str(k): v for k, v in quiz_sessions.items()}
+    except Exception:
+        pass
     tmp = PROGRESS_FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(p, f, ensure_ascii=False, indent=2)

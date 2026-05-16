@@ -488,6 +488,25 @@ def romaji_normalize(s: str) -> str:
         s = s.replace(a, b)
     return s
 
+def _sentences_equivalent(a: str, b: str) -> bool:
+    """Phrases romaji équivalentes phonétiquement ? Ignore Hepburn/Kunrei,
+    macrons, long vowels (ou/o, uu/u), espacement, ponctuation, doublons (Unn/Un)."""
+    def tokenize(s):
+        s = s.lower().strip()
+        s = "".join(c if c.isalnum() or c.isspace() else " " for c in s)
+        return [t for t in s.split() if t]
+    at, bt = tokenize(a), tokenize(b)
+    if not at or not bt:
+        return False
+    if len(at) == len(bt):
+        matches = sum(1 for x, y in zip(at, bt) if romaji_match(x, y))
+        return matches / len(at) >= 0.8
+    # Tokens count diffèrent (ex: "nanimo" vs "nani mo") → compare versions normalisées jointes
+    aj = "".join(romaji_normalize(t) for t in at)
+    bj = "".join(romaji_normalize(t) for t in bt)
+    return SequenceMatcher(None, aj, bj).ratio() >= 0.85
+
+
 def romaji_match(user: str, correct: str) -> bool:
     """Lenient match — accepts romaji variants, macrons, minor typos."""
     if not user or not correct:
@@ -2270,12 +2289,20 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
         except Exception:
             corrected_hira = "(conversion auto indisponible)"
 
-        # 3) Construit la réponse manuellement
+        # 3) Comparaison souple : si phonétiquement équivalent à ce que l'user a tapé,
+        #    on dit "Parfait" au lieu de "Version corrigée"
+        if _sentences_equivalent(text, corrected_romaji):
+            header = "✅ Parfait, ta phrase est correcte !\n(version Hepburn standard ci-dessous)"
+            footer = "Bien joué ! 🎌"
+        else:
+            header = "✍️ Version corrigée :"
+            footer = "Continue, tu progresses ! 💪"
+
         msg = (
-            "✍️ Version correcte :\n"
+            f"{header}\n"
             f"📝 {corrected_romaji}\n"
             f"🇯🇵 {corrected_hira}\n\n"
-            "Continue, tu progresses ! 💪"
+            f"{footer}"
         )
         await safe_send(update.message, msg)
         return

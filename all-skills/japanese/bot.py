@@ -2289,22 +2289,35 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
         except Exception:
             corrected_hira = "(conversion auto indisponible)"
 
-        # 3) Comparaison souple : si phonétiquement équivalent à ce que l'user a tapé,
-        #    on dit "Parfait" au lieu de "Version corrigée"
-        if _sentences_equivalent(text, corrected_romaji):
+        # 3) Si phonétiquement équivalent → "Parfait". Sinon → 2e appel Groq pour
+        #    expliquer l'erreur (grammar, particule, ordre, mot manquant, etc.)
+        equivalent = _sentences_equivalent(text, corrected_romaji)
+        explanation = ""
+        if equivalent:
             header = "✅ Parfait, ta phrase est correcte !\n(version Hepburn standard ci-dessous)"
             footer = "Bien joué ! 🎌"
         else:
             header = "✍️ Version corrigée :"
             footer = "Continue, tu progresses ! 💪"
+            try:
+                explanation = ask_groq(
+                    f"L'apprenant a écrit en romaji : '{text}'\n"
+                    f"La version correcte est : '{corrected_romaji}'\n\n"
+                    "En 1-3 lignes courtes en français, explique ce qui n'allait pas chez l'apprenant : "
+                    "grammar, particule (wa/ga/wo/ni), ordre des mots, mot manquant, conjugaison, etc. "
+                    "Cite précisément l'erreur. Sois concis, pédagogique, pas de Markdown complexe.",
+                    "Prof de japonais. Explication brève et précise.",
+                    max_tokens=200,
+                ).strip()
+            except Exception as e:
+                print(f"[production] explanation error: {e}")
+                explanation = ""
 
-        msg = (
-            f"{header}\n"
-            f"📝 {corrected_romaji}\n"
-            f"🇯🇵 {corrected_hira}\n\n"
-            f"{footer}"
-        )
-        await safe_send(update.message, msg)
+        parts = [header, f"📝 {corrected_romaji}", f"🇯🇵 {corrected_hira}"]
+        if explanation:
+            parts.append(f"\n💡 {explanation}")
+        parts.append(f"\n{footer}")
+        await safe_send(update.message, "\n".join(parts))
         return
 
     # ── Question japonais libre ──

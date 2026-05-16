@@ -381,6 +381,7 @@ POUR LES ADJECTIFS en -na (kirei, shizuka...), ajouter 1 ligne :
     return ask_groq(prompt, "Tu es un prof de japonais expert. Précis, concis, créatif sur les mnémos (sonorités françaises proches, images vivantes). Jamais de kanji. Distingue hiragana (mots natifs) et katakana (emprunts étrangers).")
 
 def generate_midday_question(p: dict, vocab: list) -> tuple:
+    """Format standard : mot ↔ traduction. Renvoie (question_text, romaji, french, direction)."""
     words_data = p.get("words", {})
     candidates = [v for v in vocab if v["romaji"] in words_data and words_data[v["romaji"]].get("status") == "learning"]
     if not candidates:
@@ -388,10 +389,56 @@ def generate_midday_question(p: dict, vocab: list) -> tuple:
     word = random.choice(candidates)
     direction = random.choice(["fr_to_jp", "jp_to_fr"])
     if direction == "fr_to_jp":
-        q = f"Micro-quiz 14h\n\nComment dit-on {word['french']} en japonais ?\n(romaji ou hiragana)"
+        q = f"⚡ Micro-quiz 14h\n\nComment dit-on {word['french']} en japonais ?\n(romaji ou hiragana)"
     else:
-        q = f"Micro-quiz 14h\n\nQue signifie {word['romaji']} ?"
+        q = f"⚡ Micro-quiz 14h\n\nQue signifie {word['romaji']} ?"
     return q, word["romaji"], word["french"], direction
+
+
+def generate_midday_cloze(p: dict, vocab: list) -> dict:
+    """Génère un cloze : phrase courte avec un mot remplacé par ___.
+    Renvoie un dict {'type':'cloze','answer':..,'french_answer':..,'masked':..,
+    'fr_translation':..} ou None si génération échoue."""
+    import re as _re
+    words_data = p.get("words", {})
+    candidates = [v for v in vocab if v["romaji"] in words_data and words_data[v["romaji"]].get("status") == "learning"]
+    if not candidates:
+        return None
+    target = random.choice(candidates)
+    prompt = (
+        f"Génère UNE seule phrase japonaise courte (4-8 mots) utilisant le mot '{target['romaji']}' "
+        f"(= '{target['french']}'). Pas de kanji, romaji Hepburn uniquement.\n\n"
+        "Réponds STRICTEMENT dans ce format (2 lignes, sans rien d'autre) :\n"
+        f"ROMAJI: <phrase complète incluant '{target['romaji']}'>\n"
+        "FR: <traduction française de la phrase>"
+    )
+    try:
+        result = ask_groq(
+            prompt,
+            "Prof de japonais. Réponds en suivant strictement le format ROMAJI/FR demandé.",
+            max_tokens=150,
+        ).strip()
+        lines = [l for l in result.splitlines() if l.strip()]
+        romaji_line = next((l.split(":", 1)[-1].strip() for l in lines if l.lower().startswith("romaji")), "")
+        fr_line = next((l.split(":", 1)[-1].strip() for l in lines if l.lower().startswith("fr")), "")
+        if not romaji_line or not fr_line:
+            return None
+        # Le mot cible doit apparaître dans la phrase (sinon on ne peut pas masquer)
+        pat = _re.compile(r"\b" + _re.escape(target["romaji"]) + r"\b", _re.IGNORECASE)
+        if not pat.search(romaji_line):
+            return None
+        masked = pat.sub("___", romaji_line, count=1)
+        return {
+            "type": "cloze",
+            "answer": target["romaji"],
+            "french_answer": target["french"],
+            "masked": masked,
+            "full": romaji_line,
+            "fr_translation": fr_line,
+        }
+    except Exception as e:
+        print(f"[cloze gen] error: {e}")
+        return None
 
 def generate_sunday_recap(p: dict) -> str:
     mastered = count_mastered(p)
@@ -529,6 +576,17 @@ def romaji_match(user: str, correct: str) -> bool:
 def _strip_accents(s: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
 
+def _has_hiragana(s: str) -> bool:
+    """True si le texte contient au moins un caractère hiragana (U+3040–U+309F)
+    ou katakana (U+30A0–U+30FF)."""
+    if not s:
+        return False
+    for c in s:
+        cp = ord(c)
+        if 0x3040 <= cp <= 0x309F or 0x30A0 <= cp <= 0x30FF:
+            return True
+    return False
+
 def french_match(user: str, correct: str) -> bool:
     """Lenient match for french answers — handles '/' alternatives + accents + typos."""
     if not user or not correct:
@@ -549,6 +607,8 @@ def french_match(user: str, correct: str) -> bool:
 def quiz_check(session: dict, answer: str, p: dict) -> tuple:
     q   = session["questions"][session["index"]]
     ans = answer.strip().lower()
+    # On garde l'answer raw pour la détection hiragana (le .lower() n'affecte pas hiragana mais on est safe)
+    raw_answer = answer.strip()
 
     if q["direction"] == "fr_to_jp":
         ok = romaji_match(ans, q["romaji"])
@@ -563,6 +623,9 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple:
     if ok:
         session["killchain"] = session.get("killchain", 0) + 1
         session["killchain_max"] = max(session.get("killchain_max", 0), session["killchain"])
+        # Bonus tracking : réponse correcte en hiragana
+        if _has_hiragana(raw_answer):
+            session["hiragana_correct_count"] = session.get("hiragana_correct_count", 0) + 1
     else:
         session["killchain"] = 0
 
@@ -1194,6 +1257,20 @@ async def _send_pool_reward(bot, chat_id: int, p: dict) -> bool:
 PHOTO_SOURCES = ("rule34", "eporner")   # ORDRE FIXE : rule34 prioritaire, eporner fallback
 GIF_SOURCES   = ("redgifs",)             # animés (MP4 lus en GIF par Telegram)
 
+# Bonus déclenché quand l'utilisateur répond en hiragana → QCM custom avec
+# thèmes JAV ciblés, forcé sur eporner (vraies vidéos).
+HIRAGANA_BONUS = {
+    "tier": "photo",
+    "reason": "bonus hiragana 🎴",
+    "themes": [
+        "jav schoolgirl",
+        "jav humiliation",
+        "jav uniform",
+        "jav hypno",
+    ],
+    "force_source": "eporner",
+}
+
 
 def _reward_themes() -> list:
     """Liste des thèmes proposés dans la QCM.
@@ -1217,11 +1294,15 @@ def _reward_themes() -> list:
     return themes
 
 
-async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str = None) -> bool:
+async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str = None, force_source: str = None) -> bool:
     """Envoie 1 reward d'un tier donné. Si theme fourni, l'utilise comme tag/query.
+    Si force_source fourni → uniquement cette source (ex: 'eporner' pour bonus JAV).
     Sinon retombe sur les env vars (RULE34_TAGS, etc.) en mode random.
     Ordre des sources FIXE pour respecter la priorité (rule34 avant eporner pour photo)."""
-    sources = list(PHOTO_SOURCES if tier == "photo" else GIF_SOURCES)
+    if force_source:
+        sources = [force_source]
+    else:
+        sources = list(PHOTO_SOURCES if tier == "photo" else GIF_SOURCES)
     for src in sources:
         if src == "rule34":
             if await _send_rule34_reward(bot, chat_id, p, theme=theme):
@@ -1238,11 +1319,16 @@ async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str 
     return False
 
 
-async def _show_reward_qcm(bot, chat_id: int, pending: list, themes: list):
-    """QCM pour le PROCHAIN reward en queue. Un QCM par cadeau."""
+async def _show_reward_qcm(bot, chat_id: int, pending: list, default_themes: list):
+    """QCM pour le PROCHAIN reward en queue. Un QCM par cadeau.
+    Si le reward a des themes custom (ex: bonus hiragana JAV), on les utilise."""
     if not pending:
         return
     next_r = pending[0]
+    themes = next_r.get("themes") or default_themes
+    if not themes:
+        return  # rien à proposer
+
     tier_icon = "📷" if next_r["tier"] == "photo" else "🎬"
     tier_label = "photo" if next_r["tier"] == "photo" else "GIF/vidéo"
     remaining = len(pending) - 1
@@ -1291,16 +1377,18 @@ async def on_reward_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 pass
             return
 
-        themes = _reward_themes()
+        # Pop le 1er reward (celui pour lequel l'user vient de cliquer)
+        r = pending.pop(0)
+        p["pending_rewards"] = pending
+
+        # Themes pour CE reward (custom si défini, sinon défaut)
+        reward_themes = r.get("themes") or _reward_themes()
         chosen = (
-            random.choice(themes) if theme_choice == "RANDOM" and themes
+            random.choice(reward_themes) if theme_choice == "RANDOM" and reward_themes
             else None if theme_choice == "RANDOM"
             else theme_choice
         )
 
-        # On pop le 1er reward (pour celui sur lequel l'utilisateur vient de cliquer)
-        r = pending.pop(0)
-        p["pending_rewards"] = pending
         save_progress(p)
 
         try:
@@ -1308,7 +1396,12 @@ async def on_reward_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         except Exception:
             pass
 
-        ok = await _send_tiered_reward(context.bot, chat_id, p, r["tier"], theme=chosen)
+        ok = await _send_tiered_reward(
+            context.bot, chat_id, p,
+            r["tier"],
+            theme=chosen,
+            force_source=r.get("force_source"),
+        )
         if ok and not r.get("force", False):
             p["rewards_today"] = p.get("rewards_today", 0) + 1
         if ok:
@@ -1316,8 +1409,9 @@ async def on_reward_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         save_progress(p)
 
         # S'il reste des rewards en queue → afficher la prochaine QCM
-        if pending and themes:
-            await _show_reward_qcm(context.bot, chat_id, pending, themes)
+        if pending:
+            default_themes = _reward_themes()
+            await _show_reward_qcm(context.bot, chat_id, pending, default_themes)
 
 
 async def queue_rewards(bot, chat_id: int, triggers: list, force: bool = False) -> int:
@@ -1333,12 +1427,16 @@ async def queue_rewards(bot, chat_id: int, triggers: list, force: bool = False) 
         if not force and not p.get("today_lesson_done"):
             return 0
 
-        for tier, reason in triggers:
-            p.setdefault("pending_rewards", []).append({
-                "tier": tier,
-                "reason": reason,
-                "force": force,
-            })
+        for t in triggers:
+            if isinstance(t, tuple):
+                tier, reason = t
+                entry = {"tier": tier, "reason": reason, "force": force}
+            elif isinstance(t, dict):
+                entry = dict(t)
+                entry.setdefault("force", force)
+            else:
+                continue
+            p.setdefault("pending_rewards", []).append(entry)
 
         themes = _reward_themes()
         pending = p["pending_rewards"]
@@ -1348,18 +1446,31 @@ async def queue_rewards(bot, chat_id: int, triggers: list, force: bool = False) 
             await _show_reward_qcm(bot, chat_id, pending, themes)
             return len(triggers)
 
-        # Pas de thèmes → envoi direct random
+        # Pas de thèmes globaux : on traite chaque reward. Si reward a ses
+        # propres themes (bonus hiragana), on affiche le QCM perso ; sinon direct random.
         sent = 0
+        remaining = []
         for r in pending:
-            ok = await _send_tiered_reward(bot, chat_id, p, r["tier"], theme=None)
+            if r.get("themes"):
+                # Reward avec thèmes custom → on garde en queue pour QCM
+                remaining.append(r)
+                continue
+            ok = await _send_tiered_reward(
+                bot, chat_id, p, r["tier"],
+                theme=None,
+                force_source=r.get("force_source"),
+            )
             if ok:
                 sent += 1
                 if not r.get("force", False):
                     p["rewards_today"] = p.get("rewards_today", 0) + 1
-        p["pending_rewards"] = []
+        p["pending_rewards"] = remaining
         if sent:
             p["last_reward_date"] = today
         save_progress(p)
+        # Si des rewards custom-theme restent, on affiche un QCM pour le 1er
+        if remaining:
+            await _show_reward_qcm(bot, chat_id, remaining, [])
         return sent
 
 
@@ -2163,6 +2274,9 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
                 # Killchain bonus s'applique à TOUS les modes (sauf retry inhérité)
                 if mode in ("normal", "revision") and session.get("killchain_max", 0) >= 10:
                     t.append(("gif", f"killchain {session['killchain_max']}x"))
+                # Bonus hiragana : ≥1 réponse correcte en hiragana → reward custom
+                if mode in ("normal", "revision") and session.get("hiragana_correct_count", 0) >= 1:
+                    t.append(dict(HIRAGANA_BONUS))
                 session["pending_triggers"] = t
 
             # ── Mode erreurs : relance automatique sur les mots ratés (Anki-like) ──
@@ -2214,35 +2328,71 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
         midday = p["midday_expected"]
         p["midday_expected"] = None
 
-        # Support both old format (string) and new format (dict with direction)
-        if isinstance(midday, dict):
-            expected_romaji = midday["romaji"]
-            expected_french = midday["french"]
-            direction       = midday["direction"]
-        else:
-            expected_romaji = midday
-            expected_french = None
-            direction       = "fr_to_jp"
+        ans_raw = text.strip()
+        ans = ans_raw.lower()
+        ok = False
+        expected_romaji = ""
+        feedback = ""
 
-        vocab = load_vocab()
-        word  = next((v for v in vocab if v["romaji"] == expected_romaji), None)
-        if word:
-            ans = text.strip().lower()
+        # Type cloze (phrase à trou)
+        if isinstance(midday, dict) and midday.get("type") == "cloze":
+            expected_romaji = midday["answer"]
+            ok = romaji_match(ans, expected_romaji)
+            update_after_quiz(p, expected_romaji, ok, direction="fr_to_jp")
+            prefix = "✅" if ok else "❌"
+            full = midday.get("full", "")
+            fr_translation = midday.get("fr_translation", "")
+            if ok:
+                feedback = f"{prefix} Correct ! Le mot était {expected_romaji}\n📝 {full}\n🇫🇷 {fr_translation}"
+            else:
+                feedback = f"{prefix} Raté — le mot était {expected_romaji}\n📝 {full}\n🇫🇷 {fr_translation}"
+
+        # Type standard (mot ↔ traduction)
+        elif isinstance(midday, dict):
+            expected_romaji = midday.get("romaji", "")
+            expected_french = midday.get("french") or ""
+            direction       = midday.get("direction", "fr_to_jp")
+            vocab = load_vocab()
+            word  = next((v for v in vocab if v["romaji"] == expected_romaji), None)
+            if not word:
+                save_progress(p)
+                return
             if direction == "fr_to_jp":
                 ok = romaji_match(ans, expected_romaji)
             else:
                 ok = french_match(ans, expected_french or word["french"])
-
             update_after_quiz(p, expected_romaji, ok, direction=direction)
             prefix = "✅" if ok else "❌"
-            fb = f"{prefix} Correct ! {expected_romaji} = {word['french']}" if ok else f"{prefix} Raté — {expected_romaji} = {word['french']}"
-            await safe_send(update.message, fb)
-            save_progress(p)
+            feedback = (
+                f"{prefix} Correct ! {expected_romaji} = {word['french']}" if ok else
+                f"{prefix} Raté — {expected_romaji} = {word['french']}"
+            )
 
-            # Récompense photo si tu as donné la bonne réponse au micro-quiz 14h
-            if ok:
-                await queue_rewards(context.bot, chat_id, [("photo", "micro-quiz 14h")])
-            return
+        # Legacy : ancien format string
+        else:
+            expected_romaji = midday
+            vocab = load_vocab()
+            word  = next((v for v in vocab if v["romaji"] == expected_romaji), None)
+            if not word:
+                save_progress(p)
+                return
+            ok = romaji_match(ans, expected_romaji)
+            update_after_quiz(p, expected_romaji, ok, direction="fr_to_jp")
+            prefix = "✅" if ok else "❌"
+            feedback = (
+                f"{prefix} Correct ! {expected_romaji} = {word['french']}" if ok else
+                f"{prefix} Raté — {expected_romaji} = {word['french']}"
+            )
+
+        await safe_send(update.message, feedback)
+        save_progress(p)
+
+        if ok:
+            triggers = [("photo", "micro-quiz 14h")]
+            if _has_hiragana(ans_raw):
+                triggers.append(dict(HIRAGANA_BONUS))
+            await queue_rewards(context.bot, chat_id, triggers)
+        return
 
     # ── /connu réponse ──
     if p.get("awaiting_connu"):
@@ -2322,6 +2472,10 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
             parts.append(f"\n💡 {explanation}")
         parts.append(f"\n{footer}")
         await safe_send(update.message, "\n".join(parts))
+
+        # Bonus hiragana si l'apprenant a écrit en hiragana
+        if _has_hiragana(text):
+            await queue_rewards(context.bot, chat_id, [dict(HIRAGANA_BONUS)])
         return
 
     # ── Question japonais libre ──
@@ -2395,11 +2549,26 @@ async def push_midday_quiz(bot: Bot):
         if not p.get("words"):
             return
 
-        q, romaji, french, direction = generate_midday_question(p, vocab)
-        # Save full midday context so answer check knows the direction
-        p["midday_expected"] = {"romaji": romaji, "french": french, "direction": direction}
-        save_progress(p)
-        await safe_send(bot, q)
+        # 50% cloze, 50% standard — rotation pour variété pédagogique
+        cloze = None
+        if random.random() < 0.5:
+            cloze = generate_midday_cloze(p, vocab)
+
+        if cloze:
+            p["midday_expected"] = cloze
+            save_progress(p)
+            txt = (
+                f"⚡ Micro-quiz 14h — Phrase à trou\n\n"
+                f"{cloze['masked']}\n\n"
+                f"_({cloze['fr_translation']})_\n\n"
+                "Complète la phrase (mot à mettre à la place de ___)"
+            )
+            await safe_send(bot, txt)
+        else:
+            q, romaji, french, direction = generate_midday_question(p, vocab)
+            p["midday_expected"] = {"type": "standard", "romaji": romaji, "french": french, "direction": direction}
+            save_progress(p)
+            await safe_send(bot, q)
     except Exception as e:
         print(f"Erreur midday: {e}")
 

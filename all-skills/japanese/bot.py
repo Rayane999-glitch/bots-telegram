@@ -505,7 +505,7 @@ def quiz_start(chat_id: int, words: list, mode: str = "normal") -> dict:
         "killchain_max": 0,
         "hints_used_count": 0,
         "retry_round": 0,
-        "all_answers_hiragana": True,  # bascule à False dès qu'une réponse n'a pas d'hiragana
+        "hiragana_answer_count": 0,  # nb de réponses contenant ≥1 hiragana (bonus si ratio ≥ 0.8)
     }
     quiz_sessions[chat_id] = session
     return session
@@ -628,10 +628,11 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple:
     else:
         session["killchain"] = 0
 
-    # Bonus tracking : flag "toutes mes réponses sont en hiragana"
-    # Init True dans quiz_start. Bascule à False dès qu'une réponse n'a pas d'hiragana.
-    if not _has_hiragana(raw_answer):
-        session["all_answers_hiragana"] = False
+    # Bonus tracking : compteur de réponses contenant du hiragana
+    # Au quiz-end : bonus si hiragana_answer_count / total >= 0.8
+    session.setdefault("hiragana_answer_count", 0)
+    if _has_hiragana(raw_answer):
+        session["hiragana_answer_count"] += 1
 
     # SRS update : "hint" si on a aidé pour cette question
     result_for_srs = "hint" if (ok and q.get("hint_used")) else ok
@@ -2294,11 +2295,14 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
                     if session.get("killchain_max", 0) >= 10:
                         t.append(("gif", f"killchain {session['killchain_max']}x"))
 
-                    # Bonus vidéo JAV : déclenché par hiragana-only OU boss perfect.
+                    # Bonus vidéo JAV : déclenché par ≥80% hiragana OU boss perfect.
                     # Dédup : si les 2 sont vraies, 1 seul bonus avec raison combinée.
                     bonus_reasons = []
-                    if session.get("all_answers_hiragana") and total > 0:
-                        bonus_reasons.append("toutes en hiragana")
+                    if total > 0:
+                        hira_ratio = session.get("hiragana_answer_count", 0) / total
+                        if hira_ratio >= 0.8:
+                            pct = int(hira_ratio * 100)
+                            bonus_reasons.append(f"hiragana {pct}%")
                     if mode == "boss" and total > 0 and session["correct"] == total:
                         bonus_reasons.append("Boss perfect")
                     if bonus_reasons:

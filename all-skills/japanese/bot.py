@@ -2233,11 +2233,15 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
             else:
                 ok = french_match(ans, expected_french or word["french"])
 
-            update_after_quiz(p, expected_romaji, ok)
+            update_after_quiz(p, expected_romaji, ok, direction=direction)
             prefix = "✅" if ok else "❌"
             fb = f"{prefix} Correct ! {expected_romaji} = {word['french']}" if ok else f"{prefix} Raté — {expected_romaji} = {word['french']}"
             await safe_send(update.message, fb)
             save_progress(p)
+
+            # Récompense photo si tu as donné la bonne réponse au micro-quiz 14h
+            if ok:
+                await queue_rewards(context.bot, chat_id, [("photo", "micro-quiz 14h")])
             return
 
     # ── /connu réponse ──

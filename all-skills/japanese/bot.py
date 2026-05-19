@@ -578,11 +578,22 @@ def _sentences_equivalent(a: str, b: str) -> bool:
 
 
 def romaji_match(user: str, correct: str) -> bool:
-    """Lenient match — accepts romaji variants, macrons, minor typos."""
+    """Lenient match — accepts romaji variants, macrons, accents (é/è/à), minor typos.
+    Si user contient des hiragana/katakana, on les convertit en romaji avant compare."""
     if not user or not correct:
         return False
-    u = user.lower().strip()
-    c = correct.lower().strip()
+    u_raw = user.strip()
+    # Convertit kana → romaji si l'user a tapé en hiragana/katakana
+    if _has_hiragana(u_raw):
+        try:
+            import jaconv
+            hira = jaconv.kata2hira(u_raw)
+            u_raw = jaconv.kana2alphabet(hira)
+        except Exception:
+            pass
+    # Strip accents (é → e, ā → a, etc.) sur les 2 côtés
+    u = _strip_accents(u_raw.lower())
+    c = _strip_accents(correct.lower().strip())
     if u == c:
         return True
     if len(u) >= 3 and (u in c or c in u):
@@ -851,9 +862,11 @@ async def _rule34_fetch_top(tag_combo: str, limit: int = 100, min_score: int = 5
     safe_combo = tag_combo.replace(" ", "_")
     score_clause = f"+score:>={min_score}" if min_score and min_score > 0 else ""
     tags = f"{safe_combo}{score_clause}+sort:score:desc"
+    # Random pid 0-4 → variété sur posts 0-500 du top, au lieu des 100 mêmes en boucle
+    pid = random.randint(0, 4)
     url = (
         f"https://api.rule34.xxx/index.php?page=dapi&s=post&q=index"
-        f"&limit={limit}&tags={tags}&json=1"
+        f"&limit={limit}&pid={pid}&tags={tags}&json=1"
         f"&api_key={api_key}&user_id={user_id}"
     )
     try:
@@ -906,7 +919,8 @@ async def _redgifs_search(query: str, limit: int = 80) -> list:
         "order": "top",
         "type": "g",   # gifs animés
         "count": str(min(limit, 80)),
-        "page": "1",
+        # Random page 1-3 → variété sur posts 1-240 du top
+        "page": str(random.randint(1, 3)),
     }
     url = "https://api.redgifs.com/v2/gifs/search?" + urlencode(params)
     headers = {"Authorization": f"Bearer {token}", "User-Agent": _REDDIT_UA}
@@ -1036,7 +1050,8 @@ async def _eporner_fetch_top(query: str, limit: int = 50) -> list:
     params = {
         "query": query,
         "per_page": str(limit),
-        "page": "1",
+        # Random page 1-3 → variété sur posts 1-150 du top
+        "page": str(random.randint(1, 3)),
         "thumbsize": "big",
         "order": "top-monthly",
         "format": "json",

@@ -359,7 +359,7 @@ def ask_groq(prompt: str, system: str = "", max_tokens: int = 1500) -> str:
     )
     return r.choices[0].message.content
 
-def generate_lesson(words: list, p: dict, quiz_summary: str = None) -> str:
+def generate_lesson(words: list, p: dict, quiz_summary: str = None, grammar: dict = None) -> str:
     features = p.get("unlocked_features", [])
     words_str = json.dumps(words, ensure_ascii=False)
 
@@ -370,6 +370,15 @@ def generate_lesson(words: list, p: dict, quiz_summary: str = None) -> str:
         extras += "\n- Ajoute un MINI-DIALOGUE de 2 répliques utilisant un des mots"
 
     quiz_section = f"\n\n---\nQuiz d'hier : {quiz_summary}" if quiz_summary else "\n\n---\nPremier jour — pas de quiz hier !"
+
+    grammar_section = ""
+    if grammar:
+        grammar_section = (
+            f"\n\n---\n📚 *POINT DE GRAMMAIRE DU JOUR* : *{grammar['name']}*\n"
+            f"Définition : {grammar['desc']}\n"
+            f"→ Donne UN exemple concret simple (1-2 phrases romaji + hiragana + traduction française) "
+            f"qui illustre ce point. Sois pédagogique, niveau débutant N5."
+        )
 
     prompt = f"""Génère une leçon de japonais pour ces mots : {words_str}
 
@@ -396,6 +405,7 @@ POUR LES ADJECTIFS en -i (atsui, samui, takai...), ajouter 1 ligne :
 
 POUR LES ADJECTIFS en -na (kirei, shizuka...), ajouter 1 ligne :
   Avec nom : kirei na hana (une jolie fleur)
+{grammar_section}
 
 {quiz_section}"""
 
@@ -506,14 +516,24 @@ def quiz_start(chat_id: int, words: list, mode: str = "normal") -> dict:
     word_stats = p.get("words", {})
     questions = []
     for w in words:
-        stats = word_stats.get(w["romaji"], {})
-        direction = _choose_direction(stats)
-        questions.append({
-            "romaji": w["romaji"],
-            "french": w["french"],
-            "direction": direction,
-            "hint_used": False,
-        })
+        if w.get("type") == "grammar":
+            questions.append({
+                "type": "grammar",
+                "question_text": w["question_text"],
+                "answer": w["answer"],
+                "topic": w.get("topic", "grammaire"),
+                "hint_used": False,
+            })
+        else:
+            stats = word_stats.get(w["romaji"], {})
+            direction = _choose_direction(stats)
+            questions.append({
+                "type": "word",
+                "romaji": w["romaji"],
+                "french": w["french"],
+                "direction": direction,
+                "hint_used": False,
+            })
     random.shuffle(questions)
     session = {
         "questions": questions,
@@ -535,10 +555,12 @@ def quiz_question_text(session: dict) -> str:
     q   = session["questions"][session["index"]]
     n   = session["index"] + 1
     tot = len(session["questions"])
+    if q.get("type") == "grammar":
+        return f"Question {n}/{tot} — 📚 Grammaire ({q.get('topic','')})\n{q['question_text']}"
     if q["direction"] == "fr_to_jp":
         return f"Question {n}/{tot} — FR vers JP\nComment dit-on {q['french']} en japonais ?\n(romaji ou hiragana)"
     else:
-        return f"Question {n}/{tot} — JP vers FR\nQue signifie {q['romaji']} ?"
+        return f"Question {n}/{tot} — JP vers FR\nQue signifie {_romaji_with_hira(q['romaji'])} ?"
 
 def romaji_normalize(s: str) -> str:
     """Romaji is phonetic, not a fixed alphabet. Normalize across Hepburn/Kunrei
@@ -621,6 +643,76 @@ def _has_hiragana(s: str) -> bool:
             return True
     return False
 
+def _romaji_with_hira(romaji: str) -> str:
+    """Renvoie 'romaji (hiragana)' via jaconv. Si conversion échoue → juste romaji."""
+    if not romaji:
+        return romaji
+    try:
+        import jaconv
+        hira = jaconv.alphabet2kana(romaji)
+        if hira and hira != romaji:
+            return f"{romaji} ({hira})"
+    except Exception:
+        pass
+    return romaji
+
+# ── Grammaire ────────────────────────────────────────────────────────────────────
+
+GRAMMAR_POINTS = [
+    {"name": "Particule は (wa)",      "desc": "Marqueur de thème : 'quant à...'. Watashi wa gakusei desu = je suis étudiant."},
+    {"name": "Particule を (wo/o)",    "desc": "Marqueur d'objet direct : l'action porte sur ce mot. Ringo wo taberu = manger une pomme."},
+    {"name": "Particule に (ni)",      "desc": "Direction, destination, lieu d'existence. Gakkou ni iku = aller à l'école."},
+    {"name": "Particule で (de)",      "desc": "Lieu de l'action ou moyen. Densha de iku = aller en train."},
+    {"name": "Particule から (kara)",  "desc": "Origine, point de départ. Nihon kara kimashita = je viens du Japon."},
+    {"name": "Particule まで (made)",  "desc": "Limite, jusqu'à. Kuukou made = jusqu'à l'aéroport."},
+    {"name": "Particule と (to)",      "desc": "ET (énumération exhaustive) ou AVEC. Tomodachi to iku = aller avec un ami."},
+    {"name": "Particule や (ya)",      "desc": "ET (énumération non-exhaustive). Ringo ya banana = des pommes, bananes, etc."},
+    {"name": "Forme polie -masu",      "desc": "Verbe en politesse standard. Taberu → tabemasu (manger)."},
+    {"name": "Forme négative -masen",  "desc": "Négation polie. Tabemasu → tabemasen (ne mange pas)."},
+    {"name": "Passé poli -mashita",    "desc": "Action terminée polie. Tabemasu → tabemashita (a mangé)."},
+    {"name": "Forme te (て-form)",     "desc": "Liaison, demande douce. Taberu → tabete. 'Mite kudasai' = regardez s.v.p."},
+    {"name": "Adjectifs en -i",        "desc": "Conjugaison directe. Atsui (chaud) → atsukunai (pas chaud), atsukatta (était chaud)."},
+    {"name": "Adjectifs en -na",       "desc": "Ajoute 'na' devant un nom. Kirei na hana = une jolie fleur."},
+    {"name": "Particule interrogative か (ka)", "desc": "À la fin d'une phrase = question. Genki desu ka? = ça va ?"},
+    {"name": "Démonstratifs ko/so/a/do", "desc": "Kore (ceci, près de moi), sore (ça, près de toi), are (ça là-bas), dore (lequel)."},
+    {"name": "Copule desu",            "desc": "= être (poli). Watashi wa furansu-jin desu = je suis français."},
+    {"name": "Existence aru / iru",    "desc": "Aru pour objets/abstrait, iru pour êtres vivants. Neko ga iru = il y a un chat."},
+    {"name": "Counters généraux",      "desc": "Hitotsu, futatsu, mittsu... pour compter sans classifier."},
+    {"name": "tai (envie de)",         "desc": "Verbe + -tai = vouloir faire. Tabetai = je veux manger."},
+]
+
+def _today_grammar() -> dict:
+    """Rotation déterministe par jour."""
+    idx = date.today().toordinal() % len(GRAMMAR_POINTS)
+    return GRAMMAR_POINTS[idx]
+
+def _generate_grammar_question(grammar: dict) -> dict:
+    """Demande à Groq une Q/A grammaire basée sur le point du jour.
+    Format strict attendu. Renvoie {'question_text', 'answer'} ou None."""
+    prompt = (
+        f"Sujet : grammaire japonaise pour débutant — {grammar['name']}.\n"
+        f"Définition : {grammar['desc']}\n\n"
+        "Génère UNE seule question pratique courte (niveau débutant N5), avec UNE seule réponse non-ambigüe en romaji.\n\n"
+        "Format STRICT (deux lignes, rien d'autre, pas de markdown) :\n"
+        "Q: <question en français, max 1 phrase, peut contenir des romaji>\n"
+        "A: <réponse attendue en romaji Hepburn, 1-3 mots>"
+    )
+    try:
+        result = ask_groq(
+            prompt,
+            "Prof de japonais N5. Format strict Q:/A: uniquement.",
+            max_tokens=150,
+        ).strip()
+        lines = [l for l in result.splitlines() if l.strip()]
+        q_line = next((l.split(":", 1)[-1].strip() for l in lines if l.lower().startswith("q")), "")
+        a_line = next((l.split(":", 1)[-1].strip() for l in lines if l.lower().startswith("a")), "")
+        if not q_line or not a_line:
+            return None
+        return {"question_text": q_line, "answer": a_line, "topic": grammar["name"]}
+    except Exception as e:
+        print(f"[grammar Q gen] error: {e}")
+        return None
+
 def french_match(user: str, correct: str) -> bool:
     """Lenient match for french answers — handles '/' alternatives + accents + typos."""
     if not user or not correct:
@@ -641,17 +733,21 @@ def french_match(user: str, correct: str) -> bool:
 def quiz_check(session: dict, answer: str, p: dict) -> tuple:
     q   = session["questions"][session["index"]]
     ans = answer.strip().lower()
-    # On garde l'answer raw pour la détection hiragana (le .lower() n'affecte pas hiragana mais on est safe)
     raw_answer = answer.strip()
 
-    if q["direction"] == "fr_to_jp":
+    # Question grammaire : on compare avec romaji_match (lenient) sur la réponse attendue
+    if q.get("type") == "grammar":
+        ok = romaji_match(ans, q["answer"])
+        # Pas de SRS update pour la grammaire (pas un mot du vocab)
+    elif q["direction"] == "fr_to_jp":
         ok = romaji_match(ans, q["romaji"])
     else:
         ok = french_match(ans, q["french"])
 
     session["correct"] += ok
     if not ok:
-        session["wrong"].append(q["romaji"])
+        # Pour grammaire on track la "topic" en wrong, pour vocab on track le romaji
+        session["wrong"].append(q.get("topic") if q.get("type") == "grammar" else q["romaji"])
 
     # Killchain : streak de bonnes réponses consécutives dans CETTE session
     if ok:
@@ -666,14 +762,20 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple:
     if _has_hiragana(raw_answer):
         session["hiragana_answer_count"] += 1
 
-    # SRS update : "hint" si on a aidé pour cette question
-    result_for_srs = "hint" if (ok and q.get("hint_used")) else ok
-    update_after_quiz(p, q["romaji"], result_for_srs, direction=q["direction"])
+    # SRS update : "hint" si on a aidé pour cette question (uniquement mots, pas grammaire)
+    if q.get("type") != "grammar":
+        result_for_srs = "hint" if (ok and q.get("hint_used")) else ok
+        update_after_quiz(p, q["romaji"], result_for_srs, direction=q["direction"])
 
-    if q["direction"] == "fr_to_jp":
-        fb = f"Correct ! {q['romaji']} = {q['french']}" if ok else f"Raté — {q['french']} = {q['romaji']}"
+    # Feedback avec hiragana en plus du romaji
+    if q.get("type") == "grammar":
+        fb = f"Correct ! Réponse : {q['answer']}" if ok else f"Raté — Réponse : {q['answer']}"
+    elif q["direction"] == "fr_to_jp":
+        rh = _romaji_with_hira(q["romaji"])
+        fb = f"Correct ! {rh} = {q['french']}" if ok else f"Raté — {q['french']} = {rh}"
     else:
-        fb = f"Correct ! {q['romaji']} = {q['french']}" if ok else f"Raté — {q['romaji']} = {q['french']}"
+        rh = _romaji_with_hira(q["romaji"])
+        fb = f"Correct ! {rh} = {q['french']}" if ok else f"Raté — {rh} = {q['french']}"
 
     prefix = "✅" if ok else "❌"
     if ok and q.get("hint_used"):
@@ -1685,7 +1787,8 @@ async def cmd_japonais(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:
         pass
 
-    lesson = generate_lesson(today_words, p, p.get("last_quiz_results"))
+    grammar_today = _today_grammar()
+    lesson = generate_lesson(today_words, p, p.get("last_quiz_results"), grammar=grammar_today)
     await safe_send(update.message, lesson)
 
     p["today_lesson_done"] = True
@@ -1713,14 +1816,20 @@ async def cmd_japonais(update: Update, context: ContextTypes.DEFAULT_TYPE):
     random.shuffle(quiz_words)
     quiz_words = quiz_words[:10]
 
+    # +1 question grammaire sur le point du jour (générée à la volée par Groq)
+    grammar_q = _generate_grammar_question(grammar_today)
+    if grammar_q:
+        quiz_words.append({"type": "grammar", **grammar_q})
+
     await asyncio.sleep(1)
+    grammar_suffix = " + 1 grammaire 📚" if grammar_q else ""
     if prev_words:
         label = (
-            f"📝 Quiz mixte — {len(quiz_words)} mots "
-            f"({len(today_words)} nouveaux + {len(prev_words)} précédents)"
+            f"📝 Quiz mixte — {len(quiz_words)} questions "
+            f"({len(today_words)} nouveaux + {len(prev_words)} précédents{grammar_suffix})"
         )
     else:
-        label = f"📝 Quiz sur la leçon — {len(quiz_words)} mots"
+        label = f"📝 Quiz — {len(quiz_words)} questions{grammar_suffix}"
     await safe_send(update.message, label)
     await asyncio.sleep(0.5)
     session = quiz_start(chat_id, quiz_words)
@@ -1979,7 +2088,7 @@ async def cmd_mot(update: Update, context: ContextTypes.DEFAULT_TYPE):
         for v in matches[:6]:
             st = p.get("words", {}).get(v["romaji"], {}).get("status")
             mark = " 🟢" if st == "mastered" else (" 🟡" if st == "learning" else "")
-            lines.append(f"• {v['romaji']} — {v['french']} ({v.get('type','?')}){mark}")
+            lines.append(f"• {_romaji_with_hira(v['romaji'])} — {v['french']} ({v.get('type','?')}){mark}")
         await safe_send(update.message, "📖 Trouvé :\n" + "\n".join(lines))
     else:
         try:
@@ -2466,10 +2575,11 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
             prefix = "✅" if ok else "❌"
             full = midday.get("full", "")
             fr_translation = midday.get("fr_translation", "")
+            rh_cloze = _romaji_with_hira(expected_romaji)
             if ok:
-                feedback = f"{prefix} Correct ! Le mot était {expected_romaji}\n📝 {full}\n🇫🇷 {fr_translation}"
+                feedback = f"{prefix} Correct ! Le mot était {rh_cloze}\n📝 {full}\n🇫🇷 {fr_translation}"
             else:
-                feedback = f"{prefix} Raté — le mot était {expected_romaji}\n📝 {full}\n🇫🇷 {fr_translation}"
+                feedback = f"{prefix} Raté — le mot était {rh_cloze}\n📝 {full}\n🇫🇷 {fr_translation}"
 
         # Type standard (mot ↔ traduction)
         elif isinstance(midday, dict):
@@ -2487,9 +2597,10 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
                 ok = french_match(ans, expected_french or word["french"])
             update_after_quiz(p, expected_romaji, ok, direction=direction)
             prefix = "✅" if ok else "❌"
+            rh = _romaji_with_hira(expected_romaji)
             feedback = (
-                f"{prefix} Correct ! {expected_romaji} = {word['french']}" if ok else
-                f"{prefix} Raté — {expected_romaji} = {word['french']}"
+                f"{prefix} Correct ! {rh} = {word['french']}" if ok else
+                f"{prefix} Raté — {rh} = {word['french']}"
             )
 
         # Legacy : ancien format string
@@ -2503,9 +2614,10 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
             ok = romaji_match(ans, expected_romaji)
             update_after_quiz(p, expected_romaji, ok, direction="fr_to_jp")
             prefix = "✅" if ok else "❌"
+            rh = _romaji_with_hira(expected_romaji)
             feedback = (
-                f"{prefix} Correct ! {expected_romaji} = {word['french']}" if ok else
-                f"{prefix} Raté — {expected_romaji} = {word['french']}"
+                f"{prefix} Correct ! {rh} = {word['french']}" if ok else
+                f"{prefix} Raté — {rh} = {word['french']}"
             )
 
         await safe_send(update.message, feedback)
@@ -2631,7 +2743,8 @@ async def push_morning_lesson(bot: Bot):
         p["today_words"] = [w["romaji"] for w in words]
         mark_seen(p, words)
 
-        lesson = generate_lesson(words, p, p.get("last_quiz_results"))
+        grammar_today = _today_grammar()
+        lesson = generate_lesson(words, p, p.get("last_quiz_results"), grammar=grammar_today)
         await safe_send(bot, f"{stats_line(p)}\n\n{lesson}")
 
         # Quiz combiné : 5 nouveaux + 5 précédents (même logique que cmd_japonais)
@@ -2651,6 +2764,11 @@ async def push_morning_lesson(bot: Bot):
             quiz_words.extend(extras[:10 - len(quiz_words)])
         random.shuffle(quiz_words)
         quiz_words = quiz_words[:10]
+
+        # +1 question grammaire sur le point du jour
+        grammar_q = _generate_grammar_question(grammar_today)
+        if grammar_q:
+            quiz_words.append({"type": "grammar", **grammar_q})
 
         if quiz_words:
             session = quiz_start(int(TELEGRAM_CHAT_ID), quiz_words)

@@ -689,7 +689,62 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple:
         else:
             badge = f"🔥 x{chain}"
         fb += f"  ·  {badge}"
+
+    # Détection "presque" : ok mais pas exact après normalisation → mini-leçon
+    if ok:
+        near_miss_note = _near_miss_note(q, raw_answer)
+        if near_miss_note:
+            fb += "\n" + near_miss_note
+
     return ok, f"{prefix} {fb}"
+
+
+def _near_miss_note(q: dict, raw_answer: str) -> str:
+    """Si l'user a tapé une variante acceptée mais pas exacte (ex: きよだい pour
+    kyoudai, ou 'kyodai' pour 'kyoudai'), renvoie un petit conseil pédagogique."""
+    try:
+        if q["direction"] == "fr_to_jp":
+            user_text = raw_answer
+            user_hira = ""
+            if _has_hiragana(raw_answer):
+                try:
+                    import jaconv
+                    user_hira = raw_answer
+                    user_text = jaconv.kana2alphabet(jaconv.kata2hira(raw_answer))
+                except Exception:
+                    pass
+            u_norm = romaji_normalize(_strip_accents(user_text.lower().strip()))
+            c_norm = romaji_normalize(_strip_accents(q["romaji"].lower().strip()))
+            if u_norm == c_norm:
+                return ""  # parfait après norm — pas de note
+            note = f"💡 Presque ! Tu as écrit '{raw_answer}', exact c'est '{q['romaji']}'"
+            # Si user a tapé en hiragana, montrer aussi l'hiragana canonique attendu
+            if user_hira:
+                try:
+                    import jaconv
+                    expected_hira = jaconv.alphabet2kana(q["romaji"])
+                    note += f"\n   En hiragana : {expected_hira}  (tu as écrit {user_hira})"
+                    # Détection spécifique : confusion grand/petit yo, ya, yu
+                    small_kana = {"ゃ", "ゅ", "ょ"}
+                    big_kana   = {"や", "ゆ", "よ"}
+                    user_chars = set(user_hira)
+                    expected_chars = set(expected_hira)
+                    if (small_kana & expected_chars) and (big_kana & user_chars):
+                        note += "\n   ⚠️ Attention : c'est le PETIT ょ/ゃ/ゅ (yō-on contracté), pas le grand よ/や/ゆ."
+                    elif (big_kana & expected_chars) and (small_kana & user_chars):
+                        note += "\n   ⚠️ Attention : ici c'est le GRAND よ/や/ゆ, pas le petit ょ/ゃ/ゅ."
+                except Exception:
+                    pass
+            return note
+        else:
+            # jp_to_fr : compare strip-accent user vs strip-accent options
+            u_norm = _strip_accents(raw_answer.lower().strip())
+            opts = [_strip_accents(part.strip()) for part in q["french"].lower().split("/")]
+            if u_norm in opts:
+                return ""
+            return f"💡 Presque ! Tu as écrit '{raw_answer}', le mot exact c'est '{q['french']}'"
+    except Exception:
+        return ""
 
 # ── Reward photos ────────────────────────────────────────────────────────────────
 

@@ -1,0 +1,17 @@
+app = "sensei-japanese"
+primary_region = "cdg"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  TZ = "Europe/Paris"
+  RAILWAY_VOLUME_MOUNT_PATH = "/data"
+
+[[mounts]]
+  source = "sensei_data"
+  destination = "/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

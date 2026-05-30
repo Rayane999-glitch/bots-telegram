@@ -1899,6 +1899,40 @@ async def cmd_revision(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await safe_send(update.message, quiz_question_text(session))
     save_progress(p)
 
+
+async def cmd_boss(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Lance manuellement le Boss du samedi (utile s'il a été reporté)."""
+    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+        return
+    chat_id = update.effective_chat.id
+
+    if chat_id in quiz_sessions and quiz_sessions[chat_id].get("active"):
+        await safe_send(update.message, "⚠️ Tu as déjà un quiz en cours. Termine-le ou /stop d'abord.")
+        return
+
+    p     = load_progress()
+    vocab = load_vocab()
+    learning = [
+        v for v in vocab
+        if v["romaji"] in p.get("words", {})
+        and p["words"][v["romaji"]].get("status") == "learning"
+    ]
+    if len(learning) < 5:
+        await safe_send(update.message, "Il te faut au moins 5 mots en cours d'apprentissage pour faire un boss. Fais d'abord /japonais.")
+        return
+
+    words = random.sample(learning, min(15, len(learning)))
+    session = quiz_start(chat_id, words, mode="boss")
+    mastered = count_mastered(p)
+    rank     = get_rank(mastered)
+    await safe_send(update.message,
+        f"BOSS ⚔️\n\n{rank['emoji']} {rank['romaji']} — {len(words)} mots\n"
+        f">70% = progression de rang\n\nC'est parti !\n\n{quiz_question_text(session)}"
+    )
+    p["saturday_boss_pending"] = False
+    save_progress(p)
+
+
 async def cmd_nouveau(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
         return
@@ -2111,6 +2145,7 @@ async def cmd_aide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "    Tu peux enchaîner plusieurs leçons d'affilée pour progresser plus vite\n"
         "/quiz — quiz rapide sur tes mots en cours (10 mots)\n"
         "/revision [N] — session pratique sur N mots aléatoires (def 20, max 50) → 🎬\n"
+        "/boss — lancer manuellement le Boss du samedi (si reporté)\n"
         "    Pendant un quiz, tape ? pour avoir un indice (compte comme partiel)\n"
         "/rang — ton rang, streak et stats\n"
         "/mot <terme> — chercher un mot (romaji ou français)\n"
@@ -2821,12 +2856,25 @@ async def push_saturday_boss(bot: Bot):
         p     = load_progress()
         vocab = load_vocab()
 
+        # Si un quiz est déjà actif (matin pas terminé, /revision en cours, etc.),
+        # on NE remplace PAS la session — on reporte le boss. Notification user
+        # pour qu'il sache que le boss n'est pas perdu.
+        chat_id_int = int(TELEGRAM_CHAT_ID)
+        if chat_id_int in quiz_sessions and quiz_sessions[chat_id_int].get("active"):
+            await safe_send(bot,
+                "⚔️ Boss du samedi en attente — tu as un quiz en cours.\n"
+                "Termine-le ou /stop, puis tape /boss pour lancer le boss manuellement."
+            )
+            p["saturday_boss_pending"] = True
+            save_progress(p)
+            return
+
         learning = [v for v in vocab if v["romaji"] in p.get("words", {}) and p["words"][v["romaji"]].get("status") == "learning"]
         if len(learning) < 5:
             return
 
         words = random.sample(learning, min(15, len(learning)))
-        session = quiz_start(int(TELEGRAM_CHAT_ID), words, mode="boss")
+        session = quiz_start(chat_id_int, words, mode="boss")
 
         mastered = count_mastered(p)
         rank     = get_rank(mastered)
@@ -2876,6 +2924,7 @@ def main():
     app.add_handler(CommandHandler("japonais", cmd_japonais))
     app.add_handler(CommandHandler("quiz",     cmd_quiz))
     app.add_handler(CommandHandler(["revision", "marathon"], cmd_revision))
+    app.add_handler(CommandHandler("boss",     cmd_boss))
     app.add_handler(CommandHandler("nouveau",  cmd_nouveau))
     app.add_handler(CommandHandler("connu",    cmd_connu))
     app.add_handler(CommandHandler("rang",     cmd_rang))

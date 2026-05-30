@@ -1197,9 +1197,8 @@ async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) ->
     gifs = await _redgifs_search(query, limit=80)
     print(f"[redgifs] fetched {len(gifs)} gifs (brut)")
 
-    # ── Filtre strict par tag : on garde uniquement les gifs avec le theme
-    # dans leur array tags. RedGifs search_text est trop permissif (résultats
-    # à peine liés), donc on resserre côté client. ──
+    # ── Filtre par tag : strict d'abord, mais on garde un pool ≥20 pour éviter
+    # de reservir toujours le même top viral si le tag exact n'a que 1-2 matches.
     if gifs and query:
         q_low = query.lower().strip().replace("_", " ")
         q_alt = q_low.replace(" ", "_")
@@ -1212,14 +1211,23 @@ async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) ->
 
         strict = [g for g in gifs if _tag_match(g)]
         loose  = [g for g in gifs if _tag_loose(g)]
-        if strict:
+
+        MIN_POOL = 20
+        if len(strict) >= MIN_POOL:
             gifs = strict
-            print(f"[redgifs] strict tag match: {len(gifs)} gifs gardés")
-        elif loose:
+            print(f"[redgifs] strict tag pool: {len(gifs)} gifs")
+        elif len(loose) >= MIN_POOL:
             gifs = loose
-            print(f"[redgifs] loose tag match: {len(gifs)} gifs gardés")
+            print(f"[redgifs] loose tag pool: {len(gifs)} gifs")
+        elif strict or loose:
+            # Combine strict en priorité + loose pour atteindre 20+
+            strict_ids = {g.get("id") for g in strict}
+            extra = [g for g in loose if g.get("id") not in strict_ids]
+            gifs = strict + extra
+            print(f"[redgifs] combined pool: {len(strict)} strict + {len(extra)} loose = {len(gifs)} gifs")
+        # else : on garde tous les gifs bruts (fallback ultime)
         else:
-            print(f"[redgifs] aucun gif ne match le tag exactement — fallback résultats bruts")
+            print(f"[redgifs] aucun match tag — fallback résultats bruts ({len(gifs)} gifs)")
 
     if not gifs:
         return False
@@ -1276,6 +1284,7 @@ async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) ->
         try:
             buf = io.BytesIO(data)
             buf.name = f"redgifs_{gid}.mp4"
+            log_event("OUT", f"[MEDIA redgifs/{gid}] {caption}")
             await bot.send_animation(chat_id=chat_id, animation=buf, caption=caption)
             recent = p.setdefault("recent_redgifs_ids", [])
             recent.append(gid)
@@ -1288,14 +1297,16 @@ async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) ->
             continue
     return False
 
-async def _eporner_fetch_top(query: str, limit: int = 50) -> list:
-    """Recherche eporner.com — pas de clé API requise."""
+async def _eporner_fetch_top(query: str, limit: int = 50, page: int = None) -> list:
+    """Recherche eporner.com — pas de clé API requise. Page random 1-3 par défaut,
+    avec retry page=1 si la page random retourne 0 (queries rares)."""
     from urllib.parse import urlencode
+    if page is None:
+        page = random.randint(1, 3)
     params = {
         "query": query,
         "per_page": str(limit),
-        # Random page 1-3 → variété sur posts 1-150 du top
-        "page": str(random.randint(1, 3)),
+        "page": str(page),
         "thumbsize": "big",
         "order": "top-monthly",
         "format": "json",
@@ -1309,7 +1320,12 @@ async def _eporner_fetch_top(query: str, limit: int = 50) -> list:
                 print(f"[eporner] '{query}' HTTP {r.status_code}")
                 return []
             data = r.json()
-            return data.get("videos", []) or []
+            vids = data.get("videos", []) or []
+            # Si page > 1 et résultat vide, retry page 1 (query rare)
+            if not vids and page > 1:
+                print(f"[eporner] '{query}' page {page} vide, retry page 1")
+                return await _eporner_fetch_top(query, limit=limit, page=1)
+            return vids
     except Exception as e:
         print(f"[eporner] fetch error ({query}): {e}")
         return []
@@ -1424,6 +1440,7 @@ async def _send_eporner_reward(bot, chat_id: int, p: dict, theme: str = None) ->
             continue
 
         try:
+            log_event("OUT", f"[MEDIA eporner/{vid}] {caption}")
             await bot.send_photo(chat_id=chat_id, photo=io.BytesIO(data), caption=caption)
             recent = p.setdefault("recent_eporner_ids", [])
             recent.append(vid)
@@ -1555,6 +1572,7 @@ async def _send_rule34_reward(bot, chat_id: int, p: dict, theme: str = None) -> 
         post_url = f"https://rule34.xxx/index.php?page=post&s=view&id={pid}"
         caption = f"🎁 rule34 — {combo.replace('+', ', ')}\n⬆️ {score} score\n🔗 {post_url}"
         try:
+            log_event("OUT", f"[MEDIA rule34/{pid}] {caption}")
             await bot.send_photo(chat_id=chat_id, photo=io.BytesIO(data), caption=caption)
             recent = p.setdefault("recent_rule34_ids", [])
             recent.append(pid)
@@ -1755,6 +1773,20 @@ async def on_reward_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         if ok:
             p["last_reward_date"] = str(date.today())
         save_progress(p)
+
+        if not ok:
+            try:
+                await context.bot.send_message(
+                    chat_id=chat_id,
+                    text=(
+                        f"❌ Aucun résultat pour « {chosen or 'random'} » sur ce reward.\n"
+                        f"Source : {r.get('force_source') or r['tier']} — "
+                        "tag peut-être trop rare ou pool épuisé. Réessaie un autre thème."
+                    ),
+                )
+                log_event("ERR", f"reward send failed: theme={chosen} tier={r['tier']} src={r.get('force_source')}")
+            except Exception:
+                pass
 
         # S'il reste des rewards en queue → afficher la prochaine QCM
         if pending:

@@ -10,6 +10,8 @@ import json
 import asyncio
 import random
 import unicodedata
+import logging
+import logging.handlers
 import httpx
 from datetime import datetime, date, timedelta
 from difflib import SequenceMatcher
@@ -327,6 +329,7 @@ def check_unlocks(p: dict, old: int, new: int) -> list:
 
 async def safe_send(target, text: str, parse_mode: str = "Markdown"):
     """Send with Markdown, fallback to plain text if parse fails."""
+    log_event("OUT", text)
     try:
         if hasattr(target, "reply_text"):
             await target.reply_text(text, parse_mode=parse_mode)
@@ -409,7 +412,10 @@ POUR LES ADJECTIFS en -na (kirei, shizuka...), ajouter 1 ligne :
 
 {quiz_section}"""
 
-    return ask_groq(prompt, "Tu es un prof de japonais expert. Précis, concis, créatif sur les mnémos (sonorités françaises proches, images vivantes). Jamais de kanji. Distingue hiragana (mots natifs) et katakana (emprunts étrangers).")
+    raw = ask_groq(prompt, "Tu es un prof de japonais expert. Précis, concis, créatif sur les mnémos (sonorités françaises proches, images vivantes). Jamais de kanji. Distingue hiragana (mots natifs) et katakana (emprunts étrangers).")
+    # Garde-fou : Groq slip parfois des kanji malgré l'instruction. On les
+    # convertit en hiragana via pykakasi pour respecter la règle no-kanji.
+    return _strip_kanji_to_hira(raw)
 
 def generate_midday_question(p: dict, vocab: list) -> tuple:
     """Format standard : mot ↔ traduction. Renvoie (question_text, romaji, french, direction)."""
@@ -605,14 +611,11 @@ def romaji_match(user: str, correct: str) -> bool:
     if not user or not correct:
         return False
     u_raw = user.strip()
-    # Convertit kana → romaji si l'user a tapé en hiragana/katakana
-    if _has_hiragana(u_raw):
-        try:
-            import jaconv
-            hira = jaconv.kata2hira(u_raw)
-            u_raw = jaconv.kana2alphabet(hira)
-        except Exception:
-            pass
+    # Convertit jp (kanji + kana) → romaji si l'user a tapé en japonais
+    if _has_hiragana(u_raw) or any(0x4E00 <= ord(c) <= 0x9FFF for c in u_raw):
+        converted = _japanese_to_romaji(u_raw)
+        if converted:
+            u_raw = converted
     # Strip accents (é → e, ā → a, etc.) sur les 2 côtés
     u = _strip_accents(u_raw.lower())
     c = _strip_accents(correct.lower().strip())
@@ -631,6 +634,39 @@ def romaji_match(user: str, correct: str) -> bool:
 
 def _strip_accents(s: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
+
+# ── Interaction logger (persistant sur volume, lecture via /logs N) ─────────────
+
+_INTERACTION_LOG = None
+
+def _interaction_logger():
+    global _INTERACTION_LOG
+    if _INTERACTION_LOG is None:
+        try:
+            _INTERACTION_LOG = logging.getLogger("sensei_interactions")
+            _INTERACTION_LOG.setLevel(logging.INFO)
+            _INTERACTION_LOG.propagate = False
+            log_path = os.path.join(DATA_DIR, "interactions.log")
+            h = logging.handlers.RotatingFileHandler(
+                log_path, maxBytes=2 * 1024 * 1024, backupCount=2, encoding="utf-8"
+            )
+            h.setFormatter(logging.Formatter("%(asctime)s %(message)s", "%Y-%m-%d %H:%M:%S"))
+            _INTERACTION_LOG.addHandler(h)
+        except Exception as e:
+            print(f"interaction logger init error: {e}")
+    return _INTERACTION_LOG
+
+def log_event(direction: str, text: str):
+    """direction: 'IN' (user), 'OUT' (bot), 'ERR'. Tronque à 500 chars."""
+    try:
+        lg = _interaction_logger()
+        if lg:
+            prefix = {"IN": "👤", "OUT": "🤖", "ERR": "❌"}.get(direction, "?")
+            t = (text or "").replace("\n", " ⏎ ")[:500]
+            lg.info(f"{prefix} [{direction}] {t}")
+    except Exception:
+        pass
+
 
 def _has_hiragana(s: str) -> bool:
     """True si le texte contient au moins un caractère hiragana (U+3040–U+309F)
@@ -655,6 +691,44 @@ def _romaji_with_hira(romaji: str) -> str:
     except Exception:
         pass
     return romaji
+
+
+def _japanese_to_romaji(text: str) -> str:
+    """Convertit du texte japonais mixte (kanji + kana) en romaji Hepburn.
+    Utilise pykakasi pour les kanji (jaconv ne gère que les kana)."""
+    if not text:
+        return ""
+    try:
+        import pykakasi
+        kks = pykakasi.kakasi()
+        return "".join(item.get("hepburn", "") for item in kks.convert(text))
+    except Exception:
+        # Fallback jaconv kana-only si pykakasi indispo
+        try:
+            import jaconv
+            return jaconv.kana2alphabet(jaconv.kata2hira(text))
+        except Exception:
+            return text
+
+
+def _strip_kanji_to_hira(text: str) -> str:
+    """Remplace les kanji par leur lecture hiragana (via pykakasi).
+    Préserve les caractères non-kanji (kana, latin, ponctuation, etc.)."""
+    if not text or not any(0x4E00 <= ord(c) <= 0x9FFF for c in text):
+        return text
+    try:
+        import pykakasi
+        kks = pykakasi.kakasi()
+        out = []
+        for chunk in kks.convert(text):
+            orig = chunk.get("orig", "")
+            if any(0x4E00 <= ord(c) <= 0x9FFF for c in orig):
+                out.append(chunk.get("hira") or orig)
+            else:
+                out.append(orig)
+        return "".join(out)
+    except Exception:
+        return text
 
 # ── Grammaire ────────────────────────────────────────────────────────────────────
 
@@ -1900,6 +1974,50 @@ async def cmd_revision(update: Update, context: ContextTypes.DEFAULT_TYPE):
     save_progress(p)
 
 
+async def cmd_logs(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Retourne les N dernières lignes du log d'interactions (default 50, max 200)."""
+    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+        return
+    n = 50
+    if context.args:
+        try:
+            n = max(1, min(200, int(context.args[0])))
+        except (ValueError, IndexError):
+            pass
+
+    log_path = os.path.join(DATA_DIR, "interactions.log")
+    if not os.path.exists(log_path):
+        await safe_send(update.message, "📜 Aucun log encore. Le bot doit accumuler des interactions d'abord.")
+        return
+    try:
+        with open(log_path, "r", encoding="utf-8") as f:
+            lines = f.readlines()
+    except Exception as e:
+        await safe_send(update.message, f"❌ Erreur lecture log : {e}")
+        return
+
+    tail = lines[-n:]
+    if not tail:
+        await safe_send(update.message, "📜 Log vide.")
+        return
+
+    header = f"📜 Dernières {len(tail)} lignes ({log_path}):\n\n"
+    # Telegram cap = 4096 chars/msg, on chunk en plusieurs envois si besoin (max 5)
+    chunks = []
+    cur = header
+    for line in tail:
+        if len(cur) + len(line) > 3800:
+            chunks.append(cur)
+            cur = ""
+        cur += line
+    if cur.strip():
+        chunks.append(cur)
+    for chunk in chunks[:5]:
+        await safe_send(update.message, chunk)
+    if len(chunks) > 5:
+        await safe_send(update.message, f"… {len(chunks) - 5} chunk(s) suivant(s) tronqué(s)")
+
+
 async def cmd_boss(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Lance manuellement le Boss du samedi (utile s'il a été reporté)."""
     if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
@@ -2146,6 +2264,7 @@ async def cmd_aide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/quiz — quiz rapide sur tes mots en cours (10 mots)\n"
         "/revision [N] — session pratique sur N mots aléatoires (def 20, max 50) → 🎬\n"
         "/boss — lancer manuellement le Boss du samedi (si reporté)\n"
+        "/logs [N] — voir les N dernières interactions (def 50, max 200)\n"
         "    Pendant un quiz, tape ? pour avoir un indice (compte comme partiel)\n"
         "/rang — ton rang, streak et stats\n"
         "/mot <terme> — chercher un mot (romaji ou français)\n"
@@ -2229,16 +2348,9 @@ async def handle_voice(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # Si Whisper renvoie du japonais (kana/kanji), on convertit en romaji
-    # pour matcher avec notre vocab basé romaji.
-    romaji_variant = transcribed
-    try:
-        import jaconv
-        # 1) kata → hira pour uniformiser
-        hira = jaconv.kata2hira(transcribed)
-        # 2) hira → romaji (Hepburn-like)
-        romaji_variant = jaconv.kana2alphabet(hira)
-    except Exception:
-        pass  # si jaconv casse, on garde la transcription brute
+    # pour matcher avec notre vocab basé romaji. pykakasi gère les kanji
+    # contrairement à jaconv qui ne fait que les kana.
+    romaji_variant = _japanese_to_romaji(transcribed) or transcribed
 
     # On affiche les deux versions à l'utilisateur pour transparence
     if romaji_variant != transcribed:
@@ -2449,6 +2561,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Pipeline texte commun, appelé depuis handle_message (typed) et handle_voice (transcribed)."""
     chat_id = update.effective_chat.id
+    log_event("IN", text)
     p       = load_progress()
 
     # ── Quiz actif ──
@@ -2925,6 +3038,7 @@ def main():
     app.add_handler(CommandHandler("quiz",     cmd_quiz))
     app.add_handler(CommandHandler(["revision", "marathon"], cmd_revision))
     app.add_handler(CommandHandler("boss",     cmd_boss))
+    app.add_handler(CommandHandler("logs",     cmd_logs))
     app.add_handler(CommandHandler("nouveau",  cmd_nouveau))
     app.add_handler(CommandHandler("connu",    cmd_connu))
     app.add_handler(CommandHandler("rang",     cmd_rang))
@@ -2944,7 +3058,6 @@ def main():
         err = context.error
         if isinstance(err, Conflict):
             _conflict_count[0] += 1
-            # Log first occurrence, then every 30th
             if _conflict_count[0] == 1 or _conflict_count[0] % 30 == 0:
                 print(f"⚠️ Conflict #{_conflict_count[0]} — un autre process poll le même token.")
             return
@@ -2952,6 +3065,7 @@ def main():
             print(f"NetworkError (retry auto) : {err}")
             return
         print(f"⚠️ Bot error: {err!r}")
+        log_event("ERR", repr(err))
 
     app.add_error_handler(error_handler)
 
@@ -2961,12 +3075,12 @@ def main():
     scheduler = AsyncIOScheduler(timezone=TZ)
     scheduler.add_job(push_morning_lesson, "cron", hour=lesson_hour, minute=0, args=[app.bot])
     scheduler.add_job(push_midday_quiz,    "cron", hour=14,          minute=0, args=[app.bot])
-    scheduler.add_job(push_saturday_boss,  "cron", hour=9,           minute=0, args=[app.bot])
+    scheduler.add_job(push_saturday_boss,  "cron", day_of_week="sat", hour=20, minute=0, args=[app.bot])
     scheduler.add_job(push_sunday_recap,   "cron", hour=20,          minute=0, args=[app.bot])
 
     async def on_startup(application):
         scheduler.start()
-        print(f"Sensei démarré (TZ={TZ}) — Leçon {lesson_hour}h | Micro-quiz 14h | Boss samedi 9h | Récap dimanche 20h | Data: {DATA_DIR}")
+        print(f"Sensei démarré (TZ={TZ}) — Leçon {lesson_hour}h | Micro-quiz 14h | Boss samedi 20h | Récap dimanche 20h | Data: {DATA_DIR}")
 
     app.post_init = on_startup
     app.run_polling(allowed_updates=Update.ALL_TYPES)

@@ -1458,7 +1458,17 @@ async def _send_rule34_reward(bot, chat_id: int, p: dict, theme: str = None) -> 
     if not posts:
         return False
 
-    # Filtre les fichiers non-image et les ratios extrêmes qui font planter Telegram
+    # Filtre :
+    # - fichiers non-image
+    # - ratios extrêmes (comics multi-panneaux, panoramas) — strict pour éviter
+    #   les longs strips de qualité dégueulasse sur Telegram
+    # - tags indiquant un contenu "comic / texte / multi-panel"
+    COMIC_TAGS = {
+        "comic", "comic_(medium)", "doujinshi", "doujin", "manga_(printed)",
+        "multiple_panels", "panels", "comic_panel", "comic_book", "4koma",
+        "speech_bubble", "text_focus", "english_text", "text_only",
+        "imageset", "image_set",
+    }
     valid = []
     for post in posts:
         url = post.get("file_url") or ""
@@ -1467,12 +1477,18 @@ async def _send_rule34_reward(bot, chat_id: int, p: dict, theme: str = None) -> 
         ext = url.lower().split("?")[0].rsplit(".", 1)[-1]
         if ext in ("mp4", "webm", "swf", "mov", "gif"):
             continue
-        # Telegram rejette les images au ratio > 20:1 (panoramas, strips)
+        # Ratio strict : > 5:1 = strip/comic vertical illisible sur Telegram
         w = int(post.get("width", 0) or 0)
         h = int(post.get("height", 0) or 0)
         if w and h:
             ratio = max(w, h) / min(w, h)
-            if ratio > 18:
+            if ratio > 5:
+                continue
+        # Tag-based filter pour exclure les comics multi-panneaux
+        post_tags = (post.get("tags") or "").lower()
+        if post_tags:
+            tag_set = set(post_tags.split())
+            if tag_set & COMIC_TAGS:
                 continue
         valid.append(post)
     if not valid:

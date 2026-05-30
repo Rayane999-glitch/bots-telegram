@@ -364,7 +364,14 @@ def ask_groq(prompt: str, system: str = "", max_tokens: int = 1500) -> str:
 
 def generate_lesson(words: list, p: dict, quiz_summary: str = None, grammar: dict = None) -> str:
     features = p.get("unlocked_features", [])
-    words_str = json.dumps(words, ensure_ascii=False)
+    # On enrichit chaque mot avec sa nuance si dispo, pour que Groq puisse l'intégrer
+    words_with_nuance = []
+    for w in words:
+        entry = {"romaji": w["romaji"], "french": w["french"], "type": w.get("type", "?")}
+        if w.get("nuance"):
+            entry["nuance"] = w["nuance"]
+        words_with_nuance.append(entry)
+    words_str = json.dumps(words_with_nuance, ensure_ascii=False)
 
     extras = ""
     if "phrases_completes" in features:
@@ -396,11 +403,14 @@ RÈGLES STRICTES :
 
 Pour CHAQUE mot, ce format exact :
 *1.* MOT (hiragana ou katakana) — traduction
-↳ Si la traduction simple est imprécise pour ce mot (expressions, mots
-   à nuance, valeurs culturelles), ajoute une 2e ligne :
-   Nuance : <précision contextuelle ou traduction littérale>
-   Exemple : 'atto iu ma — en un instant / Nuance : litt. en un battement de cils (durée d\'une exclamation)'.
-   'chōdoii — parfait / Nuance : litt. juste la bonne dose, le bon équilibre.'
+↳ Si la fiche fournit déjà une "nuance" dans son JSON, RECOPIE-LA TELLE QUELLE
+   sur une ligne "Nuance : ...". Sinon, AJOUTE-EN UNE si la traduction simple
+   écrase le sens (expressions, idiomes, mots culturels).
+   Exemples :
+     atto iu ma — le temps passe vite
+     Nuance : litt. en un battement de cils
+     chōdoii — parfait
+     Nuance : litt. juste la bonne dose
 Astuce : association mémo via une sonorité française familière (image vivante, drôle)
 Exemple : phrase entière en hiragana (romaji) = traduction française
 
@@ -1264,16 +1274,9 @@ async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) ->
             continue
 
         try:
-            # send_video au lieu de send_animation → vrai player Telegram avec
-            # contrôles (play/pause, scrub, save) au lieu d'un loop auto silencieux.
             buf = io.BytesIO(data)
             buf.name = f"redgifs_{gid}.mp4"
-            await bot.send_video(
-                chat_id=chat_id,
-                video=buf,
-                caption=caption,
-                supports_streaming=True,
-            )
+            await bot.send_animation(chat_id=chat_id, animation=buf, caption=caption)
             recent = p.setdefault("recent_redgifs_ids", [])
             recent.append(gid)
             p["recent_redgifs_ids"] = recent[-100:]
@@ -1420,44 +1423,17 @@ async def _send_eporner_reward(bot, chat_id: int, p: dict, theme: str = None) ->
             _blacklist(vid)
             continue
 
-        # Tentative 1 : envoyer la VRAIE VIDÉO (MP4 extrait depuis la page)
-        sent_as_video = False
-        if page_url:
-            mp4_url = await _eporner_extract_mp4(page_url)
-            if mp4_url:
-                try:
-                    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": _REDDIT_UA, "Referer": "https://www.eporner.com/"}) as client:
-                        vr = await client.get(mp4_url)
-                        if vr.status_code == 200 and len(vr.content) <= 49_000_000:  # 50MB cap Telegram send_video
-                            vbuf = io.BytesIO(vr.content)
-                            vbuf.name = f"eporner_{vid}.mp4"
-                            await bot.send_video(
-                                chat_id=chat_id,
-                                video=vbuf,
-                                caption=caption,
-                                supports_streaming=True,
-                            )
-                            sent_as_video = True
-                            print(f"[eporner] sent VIDEO vid {vid} ({len(vr.content)//1024} KB)")
-                        else:
-                            print(f"[eporner] mp4 vid {vid} status={vr.status_code} size={len(vr.content)//1024}KB → fallback photo")
-                except Exception as e:
-                    print(f"[eporner] video send error for vid {vid}: {e} → fallback photo")
-
-        # Tentative 2 (fallback) : thumbnail + lien
-        if not sent_as_video:
-            try:
-                await bot.send_photo(chat_id=chat_id, photo=io.BytesIO(data), caption=caption)
-                print(f"[eporner] sent thumb vid {vid} ({len(data)//1024} KB)")
-            except Exception as e:
-                print(f"[eporner] try {attempt}/5 vid {vid} send error: {e}")
-                _blacklist(vid)
-                continue
-
-        recent = p.setdefault("recent_eporner_ids", [])
-        recent.append(vid)
-        p["recent_eporner_ids"] = recent[-100:]
-        return True
+        try:
+            await bot.send_photo(chat_id=chat_id, photo=io.BytesIO(data), caption=caption)
+            recent = p.setdefault("recent_eporner_ids", [])
+            recent.append(vid)
+            p["recent_eporner_ids"] = recent[-100:]
+            print(f"[eporner] sent vid {vid} ({len(data)//1024} KB)")
+            return True
+        except Exception as e:
+            print(f"[eporner] try {attempt}/5 vid {vid} send error: {e}")
+            _blacklist(vid)
+            continue
     return False
 
 async def _send_rule34_reward(bot, chat_id: int, p: dict, theme: str = None) -> bool:
@@ -1638,21 +1614,36 @@ def _reward_themes() -> list:
 async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str = None, force_source: str = None) -> bool:
     """Envoie 1 reward d'un tier donné. Si theme fourni, l'utilise comme tag/query.
     Si force_source fourni → uniquement cette source (ex: 'eporner' pour bonus JAV).
-    Sinon retombe sur les env vars (RULE34_TAGS, etc.) en mode random.
-    Ordre des sources FIXE pour respecter la priorité (rule34 avant eporner pour photo)."""
+    Sinon ordre selon le tier — alternance redgifs/eporner pour le tier 'gif'."""
     if force_source:
         sources = [force_source]
+    elif tier == "photo":
+        sources = list(PHOTO_SOURCES)  # rule34 → eporner fallback
+    elif tier == "gif":
+        # Alternance redgifs ↔ eporner pour variété
+        last = p.get("last_gif_source")
+        if last == "redgifs":
+            sources = ["eporner", "redgifs"]   # eporner first cette fois
+        elif last == "eporner":
+            sources = ["redgifs", "eporner"]   # redgifs first cette fois
+        else:
+            # Premier reward du genre — random
+            sources = ["redgifs", "eporner"] if random.random() < 0.5 else ["eporner", "redgifs"]
     else:
-        sources = list(PHOTO_SOURCES if tier == "photo" else GIF_SOURCES)
+        sources = list(GIF_SOURCES)
     for src in sources:
         if src == "rule34":
             if await _send_rule34_reward(bot, chat_id, p, theme=theme):
                 return True
         elif src == "eporner":
             if await _send_eporner_reward(bot, chat_id, p, theme=theme):
+                if tier == "gif":
+                    p["last_gif_source"] = "eporner"
                 return True
         elif src == "redgifs":
             if await _send_redgifs_reward(bot, chat_id, p, theme=theme):
+                if tier == "gif":
+                    p["last_gif_source"] = "redgifs"
                 return True
     # Fallback pool (n'a pas de thème)
     if tier == "photo":

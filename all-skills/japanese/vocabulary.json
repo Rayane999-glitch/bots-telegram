@@ -1,481 +1,2487 @@
 [
-  {"romaji": "harau", "french": "payer", "type": "verb"},
-  {"romaji": "kuni", "french": "pays", "type": "noun"},
-  {"romaji": "makeru", "french": "perdre", "type": "verb"},
-  {"romaji": "wasureru", "french": "oublier", "type": "verb"},
-  {"romaji": "isogashii", "french": "occupé", "type": "adj"},
-  {"romaji": "yasai", "french": "légumes", "type": "noun"},
-  {"romaji": "takai", "french": "cher / haut", "type": "adj"},
-  {"romaji": "osusume", "french": "recommandation", "type": "noun"},
-  {"romaji": "hitotsu", "french": "un (objet)", "type": "counter"},
-  {"romaji": "futatsu", "french": "deux (objets)", "type": "counter"},
-  {"romaji": "mittsu", "french": "trois (objets)", "type": "counter"},
-  {"romaji": "katai", "french": "dur / solide", "type": "adj"},
-  {"romaji": "yasui", "french": "pas cher", "type": "adj"},
-  {"romaji": "matsu", "french": "attendre", "type": "verb"},
-  {"romaji": "tabun", "french": "peut-être", "type": "adv"},
-  {"romaji": "ikitai", "french": "je veux y aller", "type": "expression"},
-  {"romaji": "to", "french": "et / avec", "type": "particle"},
-  {"romaji": "migi", "french": "droite", "type": "noun"},
-  {"romaji": "hidari", "french": "gauche", "type": "noun"},
-  {"romaji": "massugu", "french": "tout droit", "type": "adv"},
-  {"romaji": "mite", "french": "regarde", "type": "verb"},
-  {"romaji": "sanpo", "french": "se promener", "type": "noun/verb"},
-  {"romaji": "genkin", "french": "cash / argent liquide", "type": "noun"},
-  {"romaji": "douitashimashite", "french": "de rien", "type": "expression"},
-  {"romaji": "doujini", "french": "en même temps", "type": "adv"},
-  {"romaji": "kiita", "french": "j'ai entendu", "type": "verb"},
-  {"romaji": "otsukaresamadesu", "french": "bon travail / tu as bien bossé", "type": "expression"},
-  {"romaji": "basho", "french": "endroit / lieu", "type": "noun"},
-  {"romaji": "doko ni ikuno", "french": "où on va ?", "type": "expression"},
-  {"romaji": "gakkou", "french": "école", "type": "noun"},
-  {"romaji": "tokidoki", "french": "parfois", "type": "adv"},
-  {"romaji": "mouichido", "french": "encore une fois", "type": "expression"},
-  {"romaji": "natsu", "french": "été", "type": "noun"},
-  {"romaji": "aki", "french": "automne", "type": "noun"},
-  {"romaji": "fuyu", "french": "hiver", "type": "noun"},
-  {"romaji": "haru", "french": "printemps", "type": "noun"},
-  {"romaji": "ima wa", "french": "maintenant", "type": "expression"},
-  {"romaji": "abunai", "french": "dangereux", "type": "adj"},
-  {"romaji": "dakara", "french": "c'est pourquoi / donc", "type": "conj"},
-  {"romaji": "kanashikatta", "french": "c'était triste", "type": "verb"},
-  {"romaji": "kanpeki", "french": "parfait", "type": "adj"},
-  {"romaji": "yuuhi", "french": "coucher de soleil", "type": "noun"},
-  {"romaji": "ohisama", "french": "soleil (respectueux)", "type": "noun"},
-  {"romaji": "tsuki", "french": "lune", "type": "noun"},
-  {"romaji": "damare", "french": "ferme ta gueule", "type": "expression"},
-  {"romaji": "juudenki", "french": "chargeur", "type": "noun"},
-  {"romaji": "hantaigawa", "french": "sens inverse / côté opposé", "type": "noun"},
-  {"romaji": "ashita", "french": "demain", "type": "noun"},
-  {"romaji": "sabishii", "french": "triste / solitaire", "type": "adj"},
-  {"romaji": "okanemochi", "french": "personne riche", "type": "noun"},
-  {"romaji": "urayamashii", "french": "jaloux", "type": "adj"},
-  {"romaji": "ososugita", "french": "c'est trop tard", "type": "expression"},
-  {"romaji": "doro", "french": "boue", "type": "noun"},
-  {"romaji": "wakarimashita", "french": "j'ai compris / c'est bon", "type": "expression"},
-  {"romaji": "doumo", "french": "merci (informel)", "type": "expression"},
-  {"romaji": "saikou", "french": "le meilleur", "type": "adj"},
-  {"romaji": "majide", "french": "sérieusement", "type": "adv"},
-  {"romaji": "muri", "french": "impossible / non (familier)", "type": "adj"},
-  {"romaji": "monku", "french": "se plaindre", "type": "noun/verb"},
-  {"romaji": "manabu", "french": "apprendre", "type": "verb"},
-  {"romaji": "mochiron", "french": "bien sûr", "type": "adv"},
-  {"romaji": "sanjuppun", "french": "30 minutes", "type": "noun"},
-  {"romaji": "jikan", "french": "heure / temps", "type": "noun"},
-  {"romaji": "neru", "french": "dormir / aller se coucher", "type": "verb"},
-  {"romaji": "nioi", "french": "odeur", "type": "noun"},
-  {"romaji": "hiroi", "french": "grand / spacieux", "type": "adj"},
-  {"romaji": "ikura", "french": "combien", "type": "question"},
-  {"romaji": "amari", "french": "pas beaucoup / pas vraiment", "type": "adv"},
-  {"romaji": "saikin", "french": "récemment", "type": "adv"},
-  {"romaji": "futsuu", "french": "normal / ordinaire", "type": "adj"},
-  {"romaji": "sawaru", "french": "toucher", "type": "verb"},
-  {"romaji": "furui", "french": "vieux / ancien", "type": "adj"},
-  {"romaji": "atarashii", "french": "nouveau", "type": "adj"},
-  {"romaji": "hikui", "french": "bas / petit (taille)", "type": "adj"},
-  {"romaji": "nagai", "french": "long / loin", "type": "adj"},
-  {"romaji": "okotteru", "french": "en colère", "type": "verb"},
-  {"romaji": "kaze", "french": "vent", "type": "noun"},
-  {"romaji": "sagi", "french": "arnaque", "type": "noun"},
-  {"romaji": "noru", "french": "monter (dans un véhicule)", "type": "verb"},
-  {"romaji": "zenbu", "french": "tout / en entier", "type": "noun"},
-  {"romaji": "jiken", "french": "accident / incident", "type": "noun"},
-  {"romaji": "saiyaku", "french": "le pire", "type": "adj"},
-  {"romaji": "mae", "french": "avant / devant", "type": "noun"},
-  {"romaji": "tsukau", "french": "utiliser", "type": "verb"},
-  {"romaji": "nani wo shita no", "french": "qu'est-ce que tu as fait ?", "type": "expression"},
-  {"romaji": "mo", "french": "aussi / encore", "type": "particle"},
-  {"romaji": "tsuzukete", "french": "continue", "type": "verb"},
-  {"romaji": "mannnaka", "french": "au milieu", "type": "noun"},
-  {"romaji": "yokoso", "french": "bienvenue", "type": "expression"},
-  {"romaji": "yokunai", "french": "c'est pas bien", "type": "expression"},
-  {"romaji": "shiroi", "french": "blanc", "type": "adj"},
-  {"romaji": "issho ni", "french": "ensemble", "type": "expression"},
-  {"romaji": "kaidan", "french": "escalier", "type": "noun"},
-  {"romaji": "denwa suru", "french": "appeler (téléphone)", "type": "verb"},
-  {"romaji": "sanka suru", "french": "participer / rejoindre", "type": "verb"},
-  {"romaji": "nazenara", "french": "parce que (explication)", "type": "conj"},
-  {"romaji": "shiawase", "french": "heureux / bonheur", "type": "adj"},
-  {"romaji": "yumemiru", "french": "rêver", "type": "verb"},
-  {"romaji": "me", "french": "yeux", "type": "noun"},
-  {"romaji": "ha", "french": "dents", "type": "noun"},
-  {"romaji": "hana", "french": "nez / fleur", "type": "noun"},
-  {"romaji": "mimi", "french": "oreilles", "type": "noun"},
-  {"romaji": "kuchi", "french": "bouche", "type": "noun"},
-  {"romaji": "atama", "french": "tête", "type": "noun"},
-  {"romaji": "byouki", "french": "malade", "type": "adj/noun"},
-  {"romaji": "seikaku", "french": "personnalité", "type": "noun"},
-  {"romaji": "mainichi", "french": "tous les jours", "type": "adv"},
-  {"romaji": "kimochi", "french": "sentiment / ressenti", "type": "noun"},
-  {"romaji": "okashi", "french": "snacks / bonbons", "type": "noun"},
-  {"romaji": "dekiru", "french": "pouvoir / être capable", "type": "verb"},
-  {"romaji": "dekimasu ka", "french": "je peux ? / c'est possible ?", "type": "expression"},
-  {"romaji": "kareshi", "french": "petit ami", "type": "noun"},
-  {"romaji": "kanojo", "french": "petite amie / elle", "type": "noun"},
-  {"romaji": "machi", "french": "ville", "type": "noun"},
-  {"romaji": "kinou", "french": "hier", "type": "noun"},
-  {"romaji": "ototoi", "french": "avant-hier", "type": "noun"},
-  {"romaji": "itsu", "french": "quand", "type": "question"},
-  {"romaji": "hanashiau", "french": "discuter", "type": "verb"},
-  {"romaji": "kotoba", "french": "mot / langage", "type": "noun"},
-  {"romaji": "iro", "french": "couleur", "type": "noun"},
-  {"romaji": "shimeru", "french": "fermer", "type": "verb"},
-  {"romaji": "ninjin", "french": "carotte", "type": "noun"},
-  {"romaji": "okuru", "french": "envoyer", "type": "verb"},
-  {"romaji": "toru", "french": "prendre / enlever", "type": "verb"},
-  {"romaji": "nani mo nai", "french": "rien", "type": "expression"},
-  {"romaji": "oboiteru", "french": "se rappeler", "type": "verb"},
-  {"romaji": "mise", "french": "magasin", "type": "noun"},
-  {"romaji": "eiga", "french": "cinéma / film", "type": "noun"},
-  {"romaji": "kando", "french": "émouvant / impressionnant", "type": "adj"},
-  {"romaji": "dou suru", "french": "qu'est-ce qu'on fait ?", "type": "expression"},
-  {"romaji": "ame", "french": "pluie", "type": "noun"},
-  {"romaji": "nanji kara", "french": "à partir de quelle heure ?", "type": "expression"},
-  {"romaji": "shita", "french": "en dessous / bas", "type": "noun"},
-  {"romaji": "ue", "french": "au-dessus / haut", "type": "noun"},
-  {"romaji": "naka", "french": "à l'intérieur", "type": "noun"},
-  {"romaji": "saifu", "french": "portefeuille", "type": "noun"},
-  {"romaji": "bikkuri", "french": "surpris", "type": "adj"},
-  {"romaji": "fushigi", "french": "mystérieux / merveilleux", "type": "adj"},
-  {"romaji": "motteru", "french": "avoir / posséder", "type": "verb"},
-  {"romaji": "dotchi", "french": "lequel des deux ?", "type": "question"},
-  {"romaji": "hajimeru", "french": "commencer", "type": "verb"},
-  {"romaji": "ijiwaru", "french": "méchant / cruel", "type": "adj"},
-  {"romaji": "hitobito", "french": "les gens", "type": "noun"},
-  {"romaji": "kazoku", "french": "famille", "type": "noun"},
-  {"romaji": "kuru", "french": "venir", "type": "verb"},
-  {"romaji": "suru", "french": "faire", "type": "verb"},
-  {"romaji": "au", "french": "se voir / rencontrer", "type": "verb"},
-  {"romaji": "jibunde", "french": "par soi-même", "type": "expression"},
-  {"romaji": "damasu", "french": "arnaquer / tromper", "type": "verb"},
-  {"romaji": "seikatsu", "french": "la vie quotidienne", "type": "noun"},
-  {"romaji": "mezurashii", "french": "rare", "type": "adj"},
-  {"romaji": "nandemonai", "french": "rien d'important", "type": "expression"},
-  {"romaji": "ie", "french": "maison", "type": "noun"},
-  {"romaji": "tashikani", "french": "absolument / certainement", "type": "adv"},
-  {"romaji": "honoka", "french": "estomac", "type": "noun"},
-  {"romaji": "oshiete", "french": "enseigne-moi / explique-moi", "type": "expression"},
-  {"romaji": "sagasu", "french": "chercher / trouver", "type": "verb"},
-  {"romaji": "jisho", "french": "dictionnaire", "type": "noun"},
-  {"romaji": "kyuukei", "french": "pause", "type": "noun"},
-  {"romaji": "chairoi", "french": "marron", "type": "adj"},
-  {"romaji": "mokuhyou", "french": "objectif / but", "type": "noun"},
-  {"romaji": "okiniiri", "french": "favori", "type": "noun"},
-  {"romaji": "kinchou", "french": "stress / nervosité", "type": "noun"},
-  {"romaji": "fuufu", "french": "couple / mari et femme", "type": "noun"},
-  {"romaji": "musume", "french": "fille", "type": "noun"},
-  {"romaji": "musuko", "french": "fils", "type": "noun"},
-  {"romaji": "choudoii", "french": "c'est parfait / juste ce qu'il faut", "type": "expression"},
-  {"romaji": "kudasai", "french": "s'il vous plaît / donne-moi", "type": "expression"},
-  {"romaji": "kimochi warui", "french": "je le sens mal / c'est dégoûtant", "type": "expression"},
-  {"romaji": "nai", "french": "il n'y a pas / rien", "type": "adj"},
-  {"romaji": "sukoshi", "french": "un peu", "type": "adv"},
-  {"romaji": "ochiba", "french": "feuilles mortes", "type": "noun"},
-  {"romaji": "shinu tokoro datta", "french": "j'ai failli mourir !", "type": "expression"},
-  {"romaji": "satou", "french": "sucre", "type": "noun"},
-  {"romaji": "shio", "french": "sel", "type": "noun"},
-  {"romaji": "kaiwa", "french": "conversation", "type": "noun"},
-  {"romaji": "mondai", "french": "problème", "type": "noun"},
-  {"romaji": "chiisai", "french": "petit", "type": "adj"},
-  {"romaji": "shima", "french": "île", "type": "noun"},
-  {"romaji": "kagi", "french": "clé", "type": "noun"},
-  {"romaji": "mado", "french": "fenêtre", "type": "noun"},
-  {"romaji": "tooru", "french": "passer par", "type": "verb"},
-  {"romaji": "kanashii", "french": "triste", "type": "adj"},
-  {"romaji": "tanoshimi", "french": "j'ai hâte / plaisir", "type": "expression"},
-  {"romaji": "tasukete", "french": "aide-moi !", "type": "expression"},
-  {"romaji": "shiraberu", "french": "rechercher / vérifier", "type": "verb"},
-  {"romaji": "chikamichi", "french": "raccourci", "type": "noun"},
-  {"romaji": "kurushimu", "french": "souffrir", "type": "verb"},
-  {"romaji": "daiji", "french": "important", "type": "adj"},
-  {"romaji": "saigo", "french": "le dernier / la fin", "type": "noun"},
-  {"romaji": "atama ii", "french": "intelligent", "type": "expression"},
-  {"romaji": "okane", "french": "argent", "type": "noun"},
-  {"romaji": "akeru", "french": "ouvrir", "type": "verb"},
-  {"romaji": "ageru", "french": "donner", "type": "verb"},
-  {"romaji": "akirameru", "french": "abandonner", "type": "verb"},
-  {"romaji": "yoku", "french": "souvent", "type": "adv"},
-  {"romaji": "shuumatsu", "french": "week-end", "type": "noun"},
-  {"romaji": "yomu", "french": "lire", "type": "verb"},
-  {"romaji": "kaku", "french": "écrire", "type": "verb"},
-  {"romaji": "narau", "french": "apprendre (avec un prof)", "type": "verb"},
-  {"romaji": "nodo", "french": "gorge", "type": "noun"},
-  {"romaji": "nodo ga kawaita", "french": "j'ai soif", "type": "expression"},
-  {"romaji": "bijutsukan", "french": "musée", "type": "noun"},
-  {"romaji": "nedan", "french": "prix", "type": "noun"},
-  {"romaji": "aji", "french": "goût", "type": "noun"},
-  {"romaji": "sukoshi mo", "french": "pas du tout / très peu", "type": "adv"},
-  {"romaji": "machigai", "french": "erreur / faute", "type": "noun"},
-  {"romaji": "yuki", "french": "neige", "type": "noun"},
-  {"romaji": "warui", "french": "mauvais", "type": "adj"},
-  {"romaji": "hataraku", "french": "travailler", "type": "verb"},
-  {"romaji": "isshoni", "french": "ensemble", "type": "adv"},
-  {"romaji": "mousugu touchaku shimasu", "french": "on arrive bientôt", "type": "expression"},
-  {"romaji": "asobu", "french": "jouer / s'amuser", "type": "verb"},
-  {"romaji": "gurai", "french": "environ / à peu près", "type": "adv"},
-  {"romaji": "yasumu", "french": "se reposer", "type": "verb"},
-  {"romaji": "mukashi", "french": "autrefois / à l'ancienne", "type": "noun"},
-  {"romaji": "karada", "french": "corps", "type": "noun"},
-  {"romaji": "kinoko", "french": "champignon", "type": "noun"},
-  {"romaji": "sainou", "french": "talent", "type": "noun"},
-  {"romaji": "kawa", "french": "rivière", "type": "noun"},
-  {"romaji": "osoi", "french": "lent / en retard", "type": "adj"},
-  {"romaji": "natsukashii", "french": "nostalgique", "type": "adj"},
-  {"romaji": "mijikai", "french": "court (durée/longueur)", "type": "adj"},
-  {"romaji": "ippo ippo", "french": "pas à pas", "type": "expression"},
-  {"romaji": "aitai", "french": "j'ai envie de te voir", "type": "expression"},
-  {"romaji": "hinode", "french": "lever de soleil", "type": "noun"},
-  {"romaji": "erai", "french": "responsable / sérieux / courageux", "type": "adj"},
-  {"romaji": "kumori", "french": "nuageux", "type": "adj"},
-  {"romaji": "taisetsu", "french": "important / précieux", "type": "adj"},
-  {"romaji": "shinpai", "french": "inquiet", "type": "noun/adj"},
-  {"romaji": "daradara", "french": "glander / ne rien faire", "type": "adv"},
-  {"romaji": "kado", "french": "coin (rue)", "type": "noun"},
-  {"romaji": "otto", "french": "mari", "type": "noun"},
-  {"romaji": "tsuma", "french": "femme (mariée)", "type": "noun"},
-  {"romaji": "soto", "french": "dehors", "type": "noun"},
-  {"romaji": "sotto", "french": "doucement", "type": "adv"},
-  {"romaji": "jiyu", "french": "libre / liberté", "type": "adj"},
-  {"romaji": "daitai", "french": "à peu près / presque", "type": "adv"},
-  {"romaji": "unmei", "french": "destin", "type": "noun"},
-  {"romaji": "hajimari", "french": "début / point de départ", "type": "noun"},
-  {"romaji": "tsukarerimasu ka", "french": "voulez-vous l'utiliser ?", "type": "expression"},
-  {"romaji": "niau", "french": "ça te va bien", "type": "verb"},
-  {"romaji": "ugokeru", "french": "bouger", "type": "verb"},
-  {"romaji": "ugokenai", "french": "je ne peux pas bouger", "type": "expression"},
-  {"romaji": "kitsui", "french": "serré / dur", "type": "adj"},
-  {"romaji": "yurui", "french": "pas serré / détendu", "type": "adj"},
-  {"romaji": "haré", "french": "ensoleillé", "type": "adj"},
-  {"romaji": "korosu", "french": "tuer", "type": "verb"},
-  {"romaji": "okiru", "french": "se lever", "type": "verb"},
-  {"romaji": "yameru", "french": "arrêter / stopper", "type": "verb"},
-  {"romaji": "semai", "french": "étroit / petit (espace)", "type": "adj"},
-  {"romaji": "oshare", "french": "stylé / à la mode", "type": "adj"},
-  {"romaji": "usagi", "french": "lapin", "type": "noun"},
-  {"romaji": "shouganai", "french": "on n'y peut rien", "type": "expression"},
-  {"romaji": "ketchi", "french": "radin", "type": "adj"},
-  {"romaji": "douguu", "french": "outil / ustensile", "type": "noun"},
-  {"romaji": "yokatta", "french": "c'était bien / heureusement", "type": "expression"},
-  {"romaji": "zannen", "french": "dommage / malheureusement", "type": "expression"},
-  {"romaji": "muriyari", "french": "de force / contre sa volonté", "type": "adv"},
-  {"romaji": "ryoushin", "french": "les parents", "type": "noun"},
-  {"romaji": "chizu", "french": "carte / map", "type": "noun"},
-  {"romaji": "yotei", "french": "planning / programme", "type": "noun"},
-  {"romaji": "hasami", "french": "ciseaux", "type": "noun"},
-  {"romaji": "manseki", "french": "complet (pas de place)", "type": "adj"},
-  {"romaji": "kenkyu", "french": "recherche", "type": "noun"},
-  {"romaji": "kikai", "french": "opportunité / occasion", "type": "noun"},
-  {"romaji": "nozomi", "french": "souhait / espoir", "type": "noun"},
-  {"romaji": "kiseki", "french": "miracle", "type": "noun"},
-  {"romaji": "ayashii", "french": "suspect / louche", "type": "adj"},
-  {"romaji": "kayui", "french": "ça démange", "type": "adj"},
-  {"romaji": "gyaku", "french": "contraire / inverse", "type": "noun"},
-  {"romaji": "izon", "french": "addiction / dépendance", "type": "noun"},
-  {"romaji": "hone", "french": "os", "type": "noun"},
-  {"romaji": "kinniku", "french": "muscle", "type": "noun"},
-  {"romaji": "anzen", "french": "sûr / en sécurité", "type": "adj"},
-  {"romaji": "shometsu suru", "french": "disparaître", "type": "verb"},
-  {"romaji": "mewaku", "french": "problème / dérangement", "type": "noun"},
-  {"romaji": "nodo kawaita", "french": "j'ai soif", "type": "expression"},
-  {"romaji": "hiyake shita", "french": "j'ai bronzé", "type": "expression"},
-  {"romaji": "jobu", "french": "solide / robuste", "type": "adj"},
-  {"romaji": "komaru", "french": "être embêté / avoir du mal", "type": "verb"},
-  {"romaji": "sentaku suru", "french": "choisir / faire le choix", "type": "verb"},
-  {"romaji": "katazukeru", "french": "ranger / nettoyer", "type": "verb"},
-  {"romaji": "nama", "french": "cru (poisson)", "type": "adj"},
-  {"romaji": "dekireba", "french": "si possible", "type": "expression"},
-  {"romaji": "kiwameru", "french": "maîtriser / aller au bout de", "type": "verb"},
-  {"romaji": "otona", "french": "adulte", "type": "noun"},
-  {"romaji": "nokoru", "french": "rester / rester des restes", "type": "verb"},
-  {"romaji": "hakkiri", "french": "clairement", "type": "adv"},
-  {"romaji": "naosu", "french": "réparer / soigner", "type": "verb"},
-  {"romaji": "hashiru", "french": "courir", "type": "verb"},
-  {"romaji": "hito gomi", "french": "la foule", "type": "noun"},
-  {"romaji": "fuben", "french": "pas pratique / inconvénient", "type": "adj"},
-  {"romaji": "nagara", "french": "pendant que (faire 2 choses)", "type": "conj"},
-  {"romaji": "itsumo", "french": "toujours / comme d'habitude", "type": "adv"},
-  {"romaji": "hitori goto", "french": "parler tout seul", "type": "expression"},
-  {"romaji": "iwake", "french": "excuse", "type": "noun"},
-  {"romaji": "kouki", "french": "ambiance", "type": "noun"},
-  {"romaji": "tsumi", "french": "péché / faute", "type": "noun"},
-  {"romaji": "muda", "french": "gaspillage", "type": "noun"},
-  {"romaji": "kigen", "french": "humeur", "type": "noun"},
-  {"romaji": "sakuhin", "french": "oeuvre (série, film, peinture)", "type": "noun"},
-  {"romaji": "kieru", "french": "disparaître / s'éteindre", "type": "verb"},
-  {"romaji": "fuan", "french": "anxieux / inquiet", "type": "adj"},
-  {"romaji": "tsurete", "french": "emmène-moi", "type": "expression"},
-  {"romaji": "tsuku", "french": "arriver à destination", "type": "verb"},
-  {"romaji": "kan", "french": "intuition", "type": "noun"},
-  {"romaji": "hadaka", "french": "nu", "type": "adj"},
-  {"romaji": "jisatsu", "french": "se suicider", "type": "noun/verb"},
-  {"romaji": "kininaru", "french": "être curieux / s'inquiéter", "type": "verb"},
-  {"romaji": "kinchou suru", "french": "stresser / être nerveux", "type": "verb"},
-  {"romaji": "shourai", "french": "avenir / futur", "type": "noun"},
-  {"romaji": "sora", "french": "ciel", "type": "noun"},
-  {"romaji": "sumitai", "french": "je veux vivre (quelque part)", "type": "expression"},
-  {"romaji": "damaru", "french": "garder le silence", "type": "verb"},
-  {"romaji": "mokuteki", "french": "objectif / intention", "type": "noun"},
-  {"romaji": "hanaji", "french": "saignement du nez", "type": "noun"},
-  {"romaji": "shizuka", "french": "calme / silencieux", "type": "adj"},
-  {"romaji": "kuukou", "french": "aéroport", "type": "noun"},
-  {"romaji": "niwa", "french": "jardin", "type": "noun"},
-  {"romaji": "youbinkyoku", "french": "la poste", "type": "noun"},
-  {"romaji": "mouryo", "french": "gratuit", "type": "adj"},
-  {"romaji": "heta", "french": "pas bon à / mauvais en", "type": "adj"},
-  {"romaji": "tanjoubi", "french": "anniversaire", "type": "noun"},
-  {"romaji": "tameru", "french": "économiser", "type": "verb"},
-  {"romaji": "tokeii", "french": "montre / horloge", "type": "noun"},
-  {"romaji": "ijou desu", "french": "c'est tout (après avoir commandé)", "type": "expression"},
-  {"romaji": "ase", "french": "transpiration", "type": "noun"},
-  {"romaji": "hako", "french": "boîte", "type": "noun"},
-  {"romaji": "shindoi", "french": "fatigué / pesant (Kansai)", "type": "adj"},
-  {"romaji": "konya", "french": "ce soir", "type": "noun"},
-  {"romaji": "kesa", "french": "ce matin", "type": "noun"},
-  {"romaji": "iki suru", "french": "respirer", "type": "verb"},
-  {"romaji": "nimotsu", "french": "bagages / valise", "type": "noun"},
-  {"romaji": "inaka", "french": "campagne / province", "type": "noun"},
-  {"romaji": "nigiyaka", "french": "animé / bruyant", "type": "adj"},
-  {"romaji": "hima", "french": "libre / temps libre", "type": "adj"},
-  {"romaji": "gamman", "french": "patience / endurance", "type": "noun"},
-  {"romaji": "jishin", "french": "confiance en soi / tremblement de terre", "type": "noun"},
-  {"romaji": "jouken", "french": "condition / exigence", "type": "noun"},
-  {"romaji": "ryokou sha", "french": "touriste", "type": "noun"},
-  {"romaji": "kimazui", "french": "gênant / awkward", "type": "adj"},
-  {"romaji": "dasu", "french": "sortir / révéler", "type": "verb"},
-  {"romaji": "shikkari shite", "french": "sois fort / ressaisis-toi", "type": "expression"},
-  {"romaji": "subete", "french": "tout / l'ensemble", "type": "noun"},
-  {"romaji": "shikashi", "french": "cependant / mais", "type": "conj"},
-  {"romaji": "miryoku", "french": "charme / attrait", "type": "noun"},
-  {"romaji": "kowareru", "french": "se casser / être endommagé", "type": "verb"},
-  {"romaji": "chikara", "french": "force", "type": "noun"},
-  {"romaji": "shiru", "french": "savoir / connaître", "type": "verb"},
-  {"romaji": "yaritai", "french": "je veux le faire", "type": "expression"},
-  {"romaji": "kashimasu", "french": "prêter", "type": "verb"},
-  {"romaji": "kaesu", "french": "rendre / retourner", "type": "verb"},
-  {"romaji": "bimyou", "french": "nuancé / délicat / pas terrible", "type": "adj"},
-  {"romaji": "dokushin", "french": "célibataire", "type": "noun"},
-  {"romaji": "nugu", "french": "se déshabiller", "type": "verb"},
-  {"romaji": "dekakeru", "french": "sortir", "type": "verb"},
-  {"romaji": "omakasete", "french": "laisse-moi m'en charger", "type": "expression"},
-  {"romaji": "kyomi ga aru", "french": "cela m'intéresse", "type": "expression"},
-  {"romaji": "ikinari", "french": "soudainement", "type": "adv"},
-  {"romaji": "momegoto", "french": "dispute / bagarre", "type": "noun"},
-  {"romaji": "uragiri mono", "french": "traître", "type": "noun"},
-  {"romaji": "tsunagaru", "french": "se connecter / se relier", "type": "verb"},
-  {"romaji": "orimasu", "french": "descendre (véhicule)", "type": "verb"},
-  {"romaji": "mane suru", "french": "imiter / mimer", "type": "verb"},
-  {"romaji": "kuyashii", "french": "frustrant / rageant", "type": "adj"},
-  {"romaji": "annai shimasu", "french": "guider / accompagner", "type": "verb"},
-  {"romaji": "manzoku", "french": "satisfait", "type": "adj"},
-  {"romaji": "shurui", "french": "type / variété / sorte", "type": "noun"},
-  {"romaji": "keiken", "french": "expérience", "type": "noun"},
-  {"romaji": "iken", "french": "avis / opinion", "type": "noun"},
-  {"romaji": "kyomi", "french": "intérêt", "type": "noun"},
-  {"romaji": "katachi ga aru", "french": "ça vaut le coup", "type": "expression"},
-  {"romaji": "yakusoku", "french": "promesse / rendez-vous", "type": "noun"},
-  {"romaji": "maniau", "french": "arriver à temps", "type": "verb"},
-  {"romaji": "soro soro", "french": "il est temps de / bientôt", "type": "expression"},
-  {"romaji": "tokubetsu", "french": "spécial / particulier", "type": "adj"},
-  {"romaji": "yappari", "french": "comme je pensais / finalement", "type": "adv"},
-  {"romaji": "toriaezu", "french": "pour commencer / de toute façon", "type": "adv"},
-  {"romaji": "deru", "french": "sortir", "type": "verb"},
-  {"romaji": "haru (coller)", "french": "coller (quelque chose)", "type": "verb"},
-  {"romaji": "yorokonde", "french": "avec plaisir", "type": "expression"},
-  {"romaji": "tsuba", "french": "salive", "type": "noun"},
-  {"romaji": "tsumori", "french": "intention / plan", "type": "noun"},
-  {"romaji": "wazato da yo", "french": "c'est fait exprès", "type": "expression"},
-  {"romaji": "kokai shinai", "french": "sans regrets", "type": "expression"},
-  {"romaji": "karui", "french": "léger", "type": "adj"},
-  {"romaji": "akarui", "french": "lumineux / joyeux", "type": "adj"},
-  {"romaji": "kurai", "french": "sombre", "type": "adj"},
-  {"romaji": "tama ni", "french": "de temps en temps", "type": "adv"},
-  {"romaji": "chouji wa dou desuka", "french": "comment ça va ?", "type": "expression"},
-  {"romaji": "itami", "french": "douleur", "type": "noun"},
-  {"romaji": "moriagaru", "french": "ambiance intense / excitant", "type": "verb"},
-  {"romaji": "anatano sei janai", "french": "c'est pas ta faute", "type": "expression"},
-  {"romaji": "totte kite", "french": "ramène-le moi", "type": "expression"},
-  {"romaji": "okureru", "french": "être en retard", "type": "verb"},
-  {"romaji": "igokochi ii", "french": "confortable", "type": "expression"},
-  {"romaji": "attoyuuma", "french": "le temps passe vite", "type": "expression"},
-  {"romaji": "shukudai", "french": "devoirs", "type": "noun"},
-  {"romaji": "renshuu", "french": "pratiquer / s'entraîner", "type": "verb"},
-  {"romaji": "genkai", "french": "limite / à bout", "type": "noun"},
-  {"romaji": "watasu", "french": "donner / remettre", "type": "verb"},
-  {"romaji": "hongoku", "french": "nationalité / pays d'origine", "type": "noun"},
-  {"romaji": "shokuji", "french": "repas", "type": "noun"},
-  {"romaji": "kimeru", "french": "décider / choisir", "type": "verb"},
-  {"romaji": "agemasu", "french": "donner (à quelqu'un d'autre)", "type": "verb"},
-  {"romaji": "tabi", "french": "voyage / trip", "type": "noun"},
-  {"romaji": "hotondo", "french": "la plupart / presque tout", "type": "adv"},
-  {"romaji": "nareru", "french": "s'habituer", "type": "verb"},
-  {"romaji": "fukushuu", "french": "révision", "type": "noun"},
-  {"romaji": "sekinin", "french": "responsabilité", "type": "noun"},
-  {"romaji": "yoyaku", "french": "réservation", "type": "noun"},
-  {"romaji": "yubi", "french": "doigt", "type": "noun"},
-  {"romaji": "doryoku", "french": "efforts", "type": "noun"},
-  {"romaji": "medatsu", "french": "se faire remarquer", "type": "verb"},
-  {"romaji": "konderu", "french": "bondé / plein de monde", "type": "adj"},
-  {"romaji": "setsumei shite", "french": "explique-moi", "type": "expression"},
-  {"romaji": "monogatari", "french": "conte / histoire", "type": "noun"},
-  {"romaji": "okyakusama", "french": "client (respectueux)", "type": "noun"},
-  {"romaji": "dame", "french": "mauvais / interdit / non", "type": "adj"},
-  {"romaji": "shaberu", "french": "parler / bavarder", "type": "verb"},
-  {"romaji": "tsukiatteru", "french": "être en couple", "type": "verb"},
-  {"romaji": "shuukan", "french": "habitude", "type": "noun"},
-  {"romaji": "fuwa fuwa", "french": "duveteux / moelleux", "type": "adj"},
-  {"romaji": "shiraberu", "french": "vérifier / chercher", "type": "verb"},
-  {"romaji": "daiji", "french": "précieux / important", "type": "adj"},
-  {"romaji": "setsumei", "french": "explication", "type": "noun"},
-  {"romaji": "hataraku", "french": "travailler", "type": "verb"},
-  {"romaji": "shinpai shinai de", "french": "ne t'inquiète pas", "type": "expression"},
-  {"romaji": "musashigata", "french": "je me suis trompé", "type": "expression"},
-  {"romaji": "mazu", "french": "d'abord / premièrement", "type": "adv"},
-  {"romaji": "omoidé", "french": "souvenir / photo souvenir", "type": "noun"},
-  {"romaji": "hiruné suru", "french": "faire une sieste", "type": "verb"},
-  {"romaji": "tamesu", "french": "essayer / tester", "type": "verb"},
-  {"romaji": "saiwai", "french": "bonheur / chance", "type": "noun"},
-  {"romaji": "wakaru", "french": "comprendre", "type": "verb"},
-  {"romaji": "dekakeru", "french": "sortir / partir", "type": "verb"},
-  {"romaji": "hairu", "french": "entrer", "type": "verb"},
-  {"romaji": "korobu", "french": "tomber", "type": "verb"},
-  {"romaji": "hana kin", "french": "vendredi soir (sortie)", "type": "expression"},
-  {"romaji": "nebusoku", "french": "manque de sommeil / cernes", "type": "noun"},
-  {"romaji": "yuumei", "french": "célèbre / connu", "type": "adj"},
-  {"romaji": "wakai", "french": "jeune", "type": "adj"},
-  {"romaji": "sasuga", "french": "comme on pouvait s'y attendre / t'es le meilleur", "type": "expression"},
-  {"romaji": "kyoudai", "french": "frères et soeurs", "type": "noun"},
-  {"romaji": "jimushoo", "french": "bureau (lieu de travail)", "type": "noun"},
-  {"romaji": "kion", "french": "température", "type": "noun"},
-  {"romaji": "jouchou", "french": "tiède", "type": "adj"},
-  {"romaji": "oshiete kudasai", "french": "expliquez-moi s'il vous plaît", "type": "expression"},
-  {"romaji": "byouin", "french": "hôpital", "type": "noun"},
-  {"romaji": "kira kira", "french": "qui brille / étincelant", "type": "adj"},
-  {"romaji": "hokori", "french": "fierté", "type": "noun"},
-  {"romaji": "nekojitta", "french": "se brûler la langue", "type": "expression"},
-  {"romaji": "omou", "french": "penser / croire", "type": "verb"},
-  {"romaji": "kangaeru", "french": "réfléchir / penser", "type": "verb"},
-  {"romaji": "muzukashii", "french": "difficile", "type": "adj"},
-  {"romaji": "yasashii", "french": "gentil / facile", "type": "adj"},
-  {"romaji": "tanoshii", "french": "amusant / joyeux", "type": "adj"},
-  {"romaji": "kowai", "french": "effrayant / avoir peur", "type": "adj"},
-  {"romaji": "ureshii", "french": "content / heureux", "type": "adj"},
-  {"romaji": "itai", "french": "ça fait mal", "type": "adj"},
-  {"romaji": "samui", "french": "froid (température)", "type": "adj"},
-  {"romaji": "atsui", "french": "chaud", "type": "adj"},
-  {"romaji": "hayai", "french": "rapide / tôt", "type": "adj"},
-  {"romaji": "osoi", "french": "lent / tard", "type": "adj"},
-  {"romaji": "taberu", "french": "manger", "type": "verb"},
-  {"romaji": "nomu", "french": "boire", "type": "verb"},
-  {"romaji": "miru", "french": "regarder / voir", "type": "verb"},
-  {"romaji": "kiku", "french": "écouter / demander", "type": "verb"},
-  {"romaji": "hanasu", "french": "parler / raconter", "type": "verb"},
-  {"romaji": "aruku", "french": "marcher", "type": "verb"},
-  {"romaji": "oyogu", "french": "nager", "type": "verb"},
-  {"romaji": "kaeru", "french": "rentrer à la maison", "type": "verb"},
-  {"romaji": "au", "french": "rencontrer / se voir", "type": "verb"},
-  {"romaji": "kau", "french": "acheter", "type": "verb"},
-  {"romaji": "uru", "french": "vendre", "type": "verb"},
-  {"romaji": "tsukuru", "french": "créer / faire", "type": "verb"},
-  {"romaji": "iku", "french": "aller", "type": "verb"},
-  {"romaji": "kiru", "french": "couper / porter (vêtement)", "type": "verb"}
+  {
+    "romaji": "harau",
+    "french": "payer",
+    "type": "verb"
+  },
+  {
+    "romaji": "kuni",
+    "french": "pays",
+    "type": "noun"
+  },
+  {
+    "romaji": "makeru",
+    "french": "perdre",
+    "type": "verb"
+  },
+  {
+    "romaji": "wasureru",
+    "french": "oublier",
+    "type": "verb"
+  },
+  {
+    "romaji": "isogashii",
+    "french": "occupé",
+    "type": "adj",
+    "nuance": "très occupé"
+  },
+  {
+    "romaji": "yasai",
+    "french": "légumes",
+    "type": "noun"
+  },
+  {
+    "romaji": "takai",
+    "french": "cher / haut",
+    "type": "adj",
+    "nuance": "peut être prix ou hauteur"
+  },
+  {
+    "romaji": "osusume",
+    "french": "recommandation",
+    "type": "noun"
+  },
+  {
+    "romaji": "hitotsu",
+    "french": "un (objet)",
+    "type": "counter"
+  },
+  {
+    "romaji": "futatsu",
+    "french": "deux (objets)",
+    "type": "counter"
+  },
+  {
+    "romaji": "mittsu",
+    "french": "trois (objets)",
+    "type": "counter"
+  },
+  {
+    "romaji": "katai",
+    "french": "dur / solide",
+    "type": "adj",
+    "nuance": "dur ou solide"
+  },
+  {
+    "romaji": "yasui",
+    "french": "pas cher",
+    "type": "adj"
+  },
+  {
+    "romaji": "matsu",
+    "french": "attendre",
+    "type": "verb"
+  },
+  {
+    "romaji": "tabun",
+    "french": "peut-être",
+    "type": "adv"
+  },
+  {
+    "romaji": "ikitai",
+    "french": "je veux y aller",
+    "type": "expression",
+    "nuance": "expression de désir"
+  },
+  {
+    "romaji": "to",
+    "french": "et / avec",
+    "type": "particle"
+  },
+  {
+    "romaji": "migi",
+    "french": "droite",
+    "type": "noun"
+  },
+  {
+    "romaji": "hidari",
+    "french": "gauche",
+    "type": "noun"
+  },
+  {
+    "romaji": "massugu",
+    "french": "tout droit",
+    "type": "adv"
+  },
+  {
+    "romaji": "mite",
+    "french": "regarde",
+    "type": "verb"
+  },
+  {
+    "romaji": "sanpo",
+    "french": "se promener",
+    "type": "noun"
+  },
+  {
+    "romaji": "genkin",
+    "french": "cash / argent liquide",
+    "type": "noun"
+  },
+  {
+    "romaji": "douitashimashite",
+    "french": "de rien",
+    "type": "expression",
+    "nuance": "poli"
+  },
+  {
+    "romaji": "doujini",
+    "french": "en même temps",
+    "type": "adv"
+  },
+  {
+    "romaji": "kiita",
+    "french": "j'ai entendu",
+    "type": "verb"
+  },
+  {
+    "romaji": "otsukaresama desu",
+    "french": "bon travail / tu as bien bossé",
+    "type": "expression",
+    "nuance": "poli"
+  },
+  {
+    "romaji": "basho",
+    "french": "endroit / lieu",
+    "type": "noun"
+  },
+  {
+    "romaji": "doko ni iku no",
+    "french": "où on va ?",
+    "type": "expression",
+    "nuance": "question"
+  },
+  {
+    "romaji": "gakkou",
+    "french": "école",
+    "type": "noun"
+  },
+  {
+    "romaji": "tokidoki",
+    "french": "parfois",
+    "type": "adv"
+  },
+  {
+    "romaji": "mou ichido",
+    "french": "encore une fois",
+    "type": "expression",
+    "nuance": "expression de répétition"
+  },
+  {
+    "romaji": "natsu",
+    "french": "été",
+    "type": "noun"
+  },
+  {
+    "romaji": "aki",
+    "french": "automne",
+    "type": "noun"
+  },
+  {
+    "romaji": "fuyu",
+    "french": "hiver",
+    "type": "noun"
+  },
+  {
+    "romaji": "haru",
+    "french": "printemps",
+    "type": "noun"
+  },
+  {
+    "romaji": "ima wa",
+    "french": "maintenant",
+    "type": "expression"
+  },
+  {
+    "romaji": "abunai",
+    "french": "dangereux",
+    "type": "adj"
+  },
+  {
+    "romaji": "dakara",
+    "french": "c'est pourquoi / donc",
+    "type": "conj",
+    "nuance": "conjonction de cause"
+  },
+  {
+    "romaji": "kanashikatta",
+    "french": "c'était triste",
+    "type": "verb"
+  },
+  {
+    "romaji": "kanpeki",
+    "french": "parfait",
+    "type": "adj"
+  },
+  {
+    "romaji": "yuuhi",
+    "french": "coucher de soleil",
+    "type": "noun"
+  },
+  {
+    "romaji": "ohisama",
+    "french": "soleil (respectueux)",
+    "type": "noun"
+  },
+  {
+    "romaji": "tsuki",
+    "french": "lune",
+    "type": "noun"
+  },
+  {
+    "romaji": "damare",
+    "french": "ferme ta gueule",
+    "type": "expression",
+    "nuance": "familier et impoli"
+  },
+  {
+    "romaji": "juudenki",
+    "french": "chargeur",
+    "type": "noun"
+  },
+  {
+    "romaji": "hantaigawa",
+    "french": "sens inverse / côté opposé",
+    "type": "noun",
+    "nuance": "sens inverse"
+  },
+  {
+    "romaji": "ashita",
+    "french": "demain",
+    "type": "noun"
+  },
+  {
+    "romaji": "sabishii",
+    "french": "triste / solitaire",
+    "type": "adj"
+  },
+  {
+    "romaji": "okanemochi",
+    "french": "personne riche",
+    "type": "noun"
+  },
+  {
+    "romaji": "urayamashii",
+    "french": "jaloux",
+    "type": "adj"
+  },
+  {
+    "romaji": "osoi sugita",
+    "french": "c'est trop tard",
+    "type": "expression",
+    "nuance": "expression de regret"
+  },
+  {
+    "romaji": "doro",
+    "french": "boue",
+    "type": "noun"
+  },
+  {
+    "romaji": "wakarimashita",
+    "french": "j'ai compris / c'est bon",
+    "type": "expression",
+    "nuance": "poli"
+  },
+  {
+    "romaji": "doumo",
+    "french": "merci (informel)",
+    "type": "expression",
+    "nuance": "informel"
+  },
+  {
+    "romaji": "saikou",
+    "french": "le meilleur",
+    "type": "adj"
+  },
+  {
+    "romaji": "majide",
+    "french": "sérieusement",
+    "type": "adv",
+    "nuance": "insistance"
+  },
+  {
+    "romaji": "muri",
+    "french": "impossible / non (familier)",
+    "type": "noun",
+    "nuance": "familier"
+  },
+  {
+    "romaji": "monku",
+    "french": "se plaindre",
+    "type": "noun"
+  },
+  {
+    "romaji": "manabu",
+    "french": "apprendre",
+    "type": "verb"
+  },
+  {
+    "romaji": "mochiron",
+    "french": "bien sûr",
+    "type": "adv",
+    "nuance": "assentiment"
+  },
+  {
+    "romaji": "sanjuppun",
+    "french": "30 minutes",
+    "type": "noun"
+  },
+  {
+    "romaji": "jikan",
+    "french": "heure / temps",
+    "type": "noun"
+  },
+  {
+    "romaji": "neru",
+    "french": "dormir / aller se coucher",
+    "type": "verb"
+  },
+  {
+    "romaji": "nioi",
+    "french": "odeur",
+    "type": "noun"
+  },
+  {
+    "romaji": "hiroi",
+    "french": "grand / spacieux",
+    "type": "adj"
+  },
+  {
+    "romaji": "ikura",
+    "french": "combien",
+    "type": "adv"
+  },
+  {
+    "romaji": "amari",
+    "french": "pas beaucoup / pas vraiment",
+    "type": "adv",
+    "nuance": "négation"
+  },
+  {
+    "romaji": "saikin",
+    "french": "récemment",
+    "type": "adv"
+  },
+  {
+    "romaji": "futsuu",
+    "french": "normal / ordinaire",
+    "type": "adj"
+  },
+  {
+    "romaji": "sawaru",
+    "french": "toucher",
+    "type": "verb"
+  },
+  {
+    "romaji": "furui",
+    "french": "vieux / ancien",
+    "type": "adj"
+  },
+  {
+    "romaji": "atarashii",
+    "french": "nouveau",
+    "type": "adj"
+  },
+  {
+    "romaji": "hikui",
+    "french": "bas / petit (taille)",
+    "type": "adj"
+  },
+  {
+    "romaji": "nagai",
+    "french": "long / loin",
+    "type": "adj"
+  },
+  {
+    "romaji": "okotteru",
+    "french": "en colère",
+    "type": "verb"
+  },
+  {
+    "romaji": "kaze",
+    "french": "vent",
+    "type": "noun"
+  },
+  {
+    "romaji": "sagi",
+    "french": "arnaque / escroquerie",
+    "type": "noun",
+    "nuance": "négatif"
+  },
+  {
+    "romaji": "noru",
+    "french": "monter (dans un véhicule)",
+    "type": "verb"
+  },
+  {
+    "romaji": "zenbu",
+    "french": "tout / en entier",
+    "type": "adv"
+  },
+  {
+    "romaji": "jiken",
+    "french": "accident / incident",
+    "type": "noun"
+  },
+  {
+    "romaji": "saiyaku",
+    "french": "le pire",
+    "type": "noun"
+  },
+  {
+    "romaji": "mae",
+    "french": "avant / devant",
+    "type": "noun"
+  },
+  {
+    "romaji": "tsukau",
+    "french": "utiliser",
+    "type": "verb"
+  },
+  {
+    "romaji": "nani wo shita no",
+    "french": "qu'est-ce que tu as fait ?",
+    "type": "expression",
+    "nuance": "surprise"
+  },
+  {
+    "romaji": "mo",
+    "french": "aussi / encore",
+    "type": "particle"
+  },
+  {
+    "romaji": "tsuzukete",
+    "french": "continue",
+    "type": "verb"
+  },
+  {
+    "romaji": "mannaka",
+    "french": "au milieu",
+    "type": "noun"
+  },
+  {
+    "romaji": "yokoso",
+    "french": "bienvenue",
+    "type": "expression",
+    "nuance": "accueil"
+  },
+  {
+    "romaji": "yokunai",
+    "french": "c'est pas bien",
+    "type": "expression",
+    "nuance": "désapprobation"
+  },
+  {
+    "romaji": "shiroi",
+    "french": "blanc",
+    "type": "adj"
+  },
+  {
+    "romaji": "issho ni",
+    "french": "ensemble",
+    "type": "expression",
+    "nuance": "ensemble, en même temps"
+  },
+  {
+    "romaji": "kaidan",
+    "french": "escalier",
+    "type": "noun"
+  },
+  {
+    "romaji": "denwa suru",
+    "french": "appeler (téléphone)",
+    "type": "verb"
+  },
+  {
+    "romaji": "sanka suru",
+    "french": "participer / rejoindre",
+    "type": "verb"
+  },
+  {
+    "romaji": "nazenara",
+    "french": "parce que (explication)",
+    "type": "conj"
+  },
+  {
+    "romaji": "shiawase",
+    "french": "heureux / bonheur",
+    "type": "noun"
+  },
+  {
+    "romaji": "yumemiru",
+    "french": "rêver",
+    "type": "verb"
+  },
+  {
+    "romaji": "me",
+    "french": "yeux",
+    "type": "noun"
+  },
+  {
+    "romaji": "ha",
+    "french": "dents",
+    "type": "noun"
+  },
+  {
+    "romaji": "hana",
+    "french": "nez / fleur",
+    "type": "noun",
+    "nuance": "contexte détermine sens"
+  },
+  {
+    "romaji": "mimi",
+    "french": "oreilles",
+    "type": "noun"
+  },
+  {
+    "romaji": "kuchi",
+    "french": "bouche",
+    "type": "noun"
+  },
+  {
+    "romaji": "atama",
+    "french": "tête",
+    "type": "noun"
+  },
+  {
+    "romaji": "byouki",
+    "french": "malade",
+    "type": "adj/noun"
+  },
+  {
+    "romaji": "seikaku",
+    "french": "personnalité",
+    "type": "noun"
+  },
+  {
+    "romaji": "mainichi",
+    "french": "tous les jours",
+    "type": "adv"
+  },
+  {
+    "romaji": "kimochi",
+    "french": "sentiment / ressenti",
+    "type": "noun"
+  },
+  {
+    "romaji": "okashi",
+    "french": "snacks / bonbons",
+    "type": "noun"
+  },
+  {
+    "romaji": "dekiru",
+    "french": "pouvoir / être capable",
+    "type": "verb"
+  },
+  {
+    "romaji": "dekimasu ka",
+    "french": "je peux ? / c'est possible ?",
+    "type": "expression",
+    "nuance": "poli"
+  },
+  {
+    "romaji": "kareshi",
+    "french": "petit ami",
+    "type": "noun"
+  },
+  {
+    "romaji": "kanojo",
+    "french": "petite amie / elle",
+    "type": "noun",
+    "nuance": "femme"
+  },
+  {
+    "romaji": "machi",
+    "french": "ville",
+    "type": "noun"
+  },
+  {
+    "romaji": "kinou",
+    "french": "hier",
+    "type": "noun"
+  },
+  {
+    "romaji": "ototoi",
+    "french": "avant-hier",
+    "type": "noun"
+  },
+  {
+    "romaji": "itsu",
+    "french": "quand",
+    "type": "adv"
+  },
+  {
+    "romaji": "hanashiau",
+    "french": "discuter",
+    "type": "verb"
+  },
+  {
+    "romaji": "kotoba",
+    "french": "mot / langage",
+    "type": "noun"
+  },
+  {
+    "romaji": "iro",
+    "french": "couleur",
+    "type": "noun"
+  },
+  {
+    "romaji": "shimeru",
+    "french": "fermer",
+    "type": "verb"
+  },
+  {
+    "romaji": "ninjin",
+    "french": "carotte",
+    "type": "noun"
+  },
+  {
+    "romaji": "okuru",
+    "french": "envoyer",
+    "type": "verb"
+  },
+  {
+    "romaji": "toru",
+    "french": "prendre / enlever",
+    "type": "verb"
+  },
+  {
+    "romaji": "nani mo nai",
+    "french": "rien",
+    "type": "expression",
+    "nuance": "rien du tout"
+  },
+  {
+    "romaji": "oboeteru",
+    "french": "se rappeler",
+    "type": "verb"
+  },
+  {
+    "romaji": "mise",
+    "french": "magasin",
+    "type": "noun"
+  },
+  {
+    "romaji": "eiga",
+    "french": "cinéma / film",
+    "type": "noun"
+  },
+  {
+    "romaji": "kandou",
+    "french": "émouvant / impressionnant",
+    "type": "adj"
+  },
+  {
+    "romaji": "dou suru",
+    "french": "qu'est-ce qu'on fait ?",
+    "type": "expression",
+    "nuance": "décision"
+  },
+  {
+    "romaji": "ame",
+    "french": "pluie",
+    "type": "noun"
+  },
+  {
+    "romaji": "nanji kara",
+    "french": "à partir de quelle heure ?",
+    "type": "expression",
+    "nuance": "horaire"
+  },
+  {
+    "romaji": "shita",
+    "french": "en dessous / bas",
+    "type": "noun"
+  },
+  {
+    "romaji": "ue",
+    "french": "au-dessus / haut",
+    "type": "noun"
+  },
+  {
+    "romaji": "naka",
+    "french": "à l'intérieur",
+    "type": "noun"
+  },
+  {
+    "romaji": "saifu",
+    "french": "portefeuille",
+    "type": "noun"
+  },
+  {
+    "romaji": "bikkuri suru",
+    "french": "être surpris",
+    "type": "verb"
+  },
+  {
+    "romaji": "fushigi",
+    "french": "mystérieux / merveilleux",
+    "type": "adj"
+  },
+  {
+    "romaji": "moteru",
+    "french": "avoir / posséder",
+    "type": "verb"
+  },
+  {
+    "romaji": "dotchi",
+    "french": "lequel des deux ?",
+    "type": "interrogation"
+  },
+  {
+    "romaji": "hajimeru",
+    "french": "commencer",
+    "type": "verb"
+  },
+  {
+    "romaji": "ijiwaru",
+    "french": "méchant / cruel",
+    "type": "adj"
+  },
+  {
+    "romaji": "hitobito",
+    "french": "les gens",
+    "type": "noun"
+  },
+  {
+    "romaji": "kazoku",
+    "french": "famille",
+    "type": "noun"
+  },
+  {
+    "romaji": "kuru",
+    "french": "venir",
+    "type": "verb"
+  },
+  {
+    "romaji": "suru",
+    "french": "faire",
+    "type": "verb"
+  },
+  {
+    "romaji": "au",
+    "french": "se voir / rencontrer",
+    "type": "verb",
+    "nuance": "rencontre"
+  },
+  {
+    "romaji": "jibun de",
+    "french": "par soi-même",
+    "type": "expression",
+    "nuance": "par soi-même, sans aide"
+  },
+  {
+    "romaji": "damasu",
+    "french": "arnaquer / tromper",
+    "type": "verb",
+    "nuance": "tromper, abuser"
+  },
+  {
+    "romaji": "seikatsu",
+    "french": "la vie quotidienne",
+    "type": "noun"
+  },
+  {
+    "romaji": "mezurashii",
+    "french": "rare",
+    "type": "adj"
+  },
+  {
+    "romaji": "nandemonai",
+    "french": "rien d'important",
+    "type": "expression",
+    "nuance": "rien de grave"
+  },
+  {
+    "romaji": "ie",
+    "french": "maison",
+    "type": "noun"
+  },
+  {
+    "romaji": "tashikani",
+    "french": "absolument / certainement",
+    "type": "adv"
+  },
+  {
+    "romaji": "honoka",
+    "french": "estomac",
+    "type": "noun"
+  },
+  {
+    "romaji": "oshiete",
+    "french": "enseigne-moi / explique-moi",
+    "type": "expression",
+    "nuance": "enseigne-moi s'il te plaît"
+  },
+  {
+    "romaji": "sagasu",
+    "french": "chercher / trouver",
+    "type": "verb"
+  },
+  {
+    "romaji": "jisho",
+    "french": "dictionnaire",
+    "type": "noun"
+  },
+  {
+    "romaji": "kyuukei",
+    "french": "pause",
+    "type": "noun"
+  },
+  {
+    "romaji": "chairoi",
+    "french": "marron",
+    "type": "adj"
+  },
+  {
+    "romaji": "mokuhyou",
+    "french": "objectif / but",
+    "type": "noun"
+  },
+  {
+    "romaji": "okiniiri",
+    "french": "favori",
+    "type": "noun"
+  },
+  {
+    "romaji": "kinchou",
+    "french": "stress / nervosité",
+    "type": "noun",
+    "nuance": "stress, anxiété"
+  },
+  {
+    "romaji": "fuufu",
+    "french": "couple / mari et femme",
+    "type": "noun",
+    "nuance": "mari et femme, couple"
+  },
+  {
+    "romaji": "musume",
+    "french": "fille",
+    "type": "noun"
+  },
+  {
+    "romaji": "musuko",
+    "french": "fils",
+    "type": "noun"
+  },
+  {
+    "romaji": "choudoii",
+    "french": "c'est parfait / juste ce qu'il faut",
+    "type": "expression",
+    "nuance": "litt. juste la bonne dose, le bon équilibre"
+  },
+  {
+    "romaji": "kudasai",
+    "french": "s'il vous plaît / donne-moi",
+    "type": "expression",
+    "nuance": "poli, respectueux"
+  },
+  {
+    "romaji": "kimochi warui",
+    "french": "je le sens mal / c'est dégoûtant",
+    "type": "expression",
+    "nuance": "dégoût, malaise"
+  },
+  {
+    "romaji": "nai",
+    "french": "il n'y a pas / rien",
+    "type": "adj"
+  },
+  {
+    "romaji": "sukoshi",
+    "french": "un peu",
+    "type": "adv"
+  },
+  {
+    "romaji": "ochiba",
+    "french": "feuilles mortes",
+    "type": "noun"
+  },
+  {
+    "romaji": "shinu tokoro datta",
+    "french": "j'ai failli mourir !",
+    "type": "expression",
+    "nuance": "expression d'exaspération"
+  },
+  {
+    "romaji": "satou",
+    "french": "sucre",
+    "type": "noun"
+  },
+  {
+    "romaji": "shio",
+    "french": "sel",
+    "type": "noun"
+  },
+  {
+    "romaji": "kaiwa",
+    "french": "conversation",
+    "type": "noun"
+  },
+  {
+    "romaji": "mondai",
+    "french": "problème",
+    "type": "noun"
+  },
+  {
+    "romaji": "chiisai",
+    "french": "petit",
+    "type": "adj"
+  },
+  {
+    "romaji": "shima",
+    "french": "île",
+    "type": "noun"
+  },
+  {
+    "romaji": "kagi",
+    "french": "clé",
+    "type": "noun"
+  },
+  {
+    "romaji": "mado",
+    "french": "fenêtre",
+    "type": "noun"
+  },
+  {
+    "romaji": "tooru",
+    "french": "passer par",
+    "type": "verb"
+  },
+  {
+    "romaji": "kanashii",
+    "french": "triste",
+    "type": "adj"
+  },
+  {
+    "romaji": "tanoshimi",
+    "french": "j'ai hâte / plaisir",
+    "type": "expression",
+    "nuance": "impatience, attente"
+  },
+  {
+    "romaji": "tasukete",
+    "french": "aide-moi !",
+    "type": "expression",
+    "nuance": "aide-moi s'il te plaît"
+  },
+  {
+    "romaji": "shiraberu",
+    "french": "rechercher / vérifier",
+    "type": "verb"
+  },
+  {
+    "romaji": "chikamichi",
+    "french": "raccourci",
+    "type": "noun"
+  },
+  {
+    "romaji": "kurushimu",
+    "french": "souffrir",
+    "type": "verb"
+  },
+  {
+    "romaji": "daiji",
+    "french": "précieux / important",
+    "type": "adj"
+  },
+  {
+    "romaji": "saigo",
+    "french": "le dernier / la fin",
+    "type": "noun"
+  },
+  {
+    "romaji": "atama ii",
+    "french": "intelligent",
+    "type": "expression",
+    "nuance": "intelligent, rusé"
+  },
+  {
+    "romaji": "okane",
+    "french": "argent",
+    "type": "noun"
+  },
+  {
+    "romaji": "akeru",
+    "french": "ouvrir",
+    "type": "verb"
+  },
+  {
+    "romaji": "ageru",
+    "french": "donner",
+    "type": "verb"
+  },
+  {
+    "romaji": "akirameru",
+    "french": "abandonner",
+    "type": "verb"
+  },
+  {
+    "romaji": "yoku",
+    "french": "souvent",
+    "type": "adv"
+  },
+  {
+    "romaji": "shuumatsu",
+    "french": "week-end",
+    "type": "noun"
+  },
+  {
+    "romaji": "yomu",
+    "french": "lire",
+    "type": "verb"
+  },
+  {
+    "romaji": "kaku",
+    "french": "écrire",
+    "type": "verb"
+  },
+  {
+    "romaji": "narau",
+    "french": "apprendre (avec un prof)",
+    "type": "verb"
+  },
+  {
+    "romaji": "nodo",
+    "french": "gorge",
+    "type": "noun"
+  },
+  {
+    "romaji": "nodo ga kawa ita",
+    "french": "j'ai soif",
+    "type": "expression",
+    "nuance": "litt. 'la gorge est sèche'"
+  },
+  {
+    "romaji": "bijutsukan",
+    "french": "musée",
+    "type": "noun"
+  },
+  {
+    "romaji": "nedan",
+    "french": "prix",
+    "type": "noun"
+  },
+  {
+    "romaji": "aji",
+    "french": "goût",
+    "type": "noun"
+  },
+  {
+    "romaji": "sukoshi mo",
+    "french": "pas du tout / très peu",
+    "type": "adv",
+    "nuance": "utilisé pour renforcer"
+  },
+  {
+    "romaji": "machigai",
+    "french": "erreur / faute",
+    "type": "noun"
+  },
+  {
+    "romaji": "yuki",
+    "french": "neige",
+    "type": "noun"
+  },
+  {
+    "romaji": "warui",
+    "french": "mauvais",
+    "type": "adj"
+  },
+  {
+    "romaji": "hataraku",
+    "french": "travailler",
+    "type": "verb"
+  },
+  {
+    "romaji": "mou sugu touchaku shimasu",
+    "french": "on arrive bientôt",
+    "type": "expression",
+    "nuance": "poli"
+  },
+  {
+    "romaji": "asobu",
+    "french": "jouer / s'amuser",
+    "type": "verb"
+  },
+  {
+    "romaji": "gurai",
+    "french": "environ / à peu près",
+    "type": "adv",
+    "nuance": "approximation"
+  },
+  {
+    "romaji": "yasumu",
+    "french": "se reposer",
+    "type": "verb"
+  },
+  {
+    "romaji": "mukashi",
+    "french": "autrefois / à l'ancienne",
+    "type": "adv",
+    "nuance": "évoque le passé"
+  },
+  {
+    "romaji": "karada",
+    "french": "corps",
+    "type": "noun"
+  },
+  {
+    "romaji": "kinoko",
+    "french": "champignon",
+    "type": "noun"
+  },
+  {
+    "romaji": "sainou",
+    "french": "talent",
+    "type": "noun"
+  },
+  {
+    "romaji": "kawa",
+    "french": "rivière",
+    "type": "noun"
+  },
+  {
+    "romaji": "osoi",
+    "french": "lent / en retard",
+    "type": "adj"
+  },
+  {
+    "romaji": "natsukashii",
+    "french": "nostalgique",
+    "type": "adj",
+    "nuance": "évoque la nostalgie"
+  },
+  {
+    "romaji": "mijikai",
+    "french": "court (durée/longueur)",
+    "type": "adj"
+  },
+  {
+    "romaji": "ippo ippo",
+    "french": "pas à pas",
+    "type": "expression",
+    "nuance": "progression lente"
+  },
+  {
+    "romaji": "aitai",
+    "french": "j'ai envie de te voir",
+    "type": "expression",
+    "nuance": "expression de manque"
+  },
+  {
+    "romaji": "hinode",
+    "french": "lever de soleil",
+    "type": "noun"
+  },
+  {
+    "romaji": "erai",
+    "french": "responsable / sérieux / courageux",
+    "type": "adj",
+    "nuance": "connotation positive"
+  },
+  {
+    "romaji": "kumori",
+    "french": "nuageux",
+    "type": "adj"
+  },
+  {
+    "romaji": "taisetsu",
+    "french": "important / précieux",
+    "type": "adj"
+  },
+  {
+    "romaji": "shinpai",
+    "french": "inquiet",
+    "type": "adj"
+  },
+  {
+    "romaji": "daradara",
+    "french": "glander / ne rien faire",
+    "type": "adv",
+    "nuance": "connotation négative"
+  },
+  {
+    "romaji": "kado",
+    "french": "coin (rue)",
+    "type": "noun"
+  },
+  {
+    "romaji": "otto",
+    "french": "mari",
+    "type": "noun"
+  },
+  {
+    "romaji": "tsuma",
+    "french": "femme (mariée)",
+    "type": "noun"
+  },
+  {
+    "romaji": "soto",
+    "french": "dehors",
+    "type": "adv"
+  },
+  {
+    "romaji": "sotto",
+    "french": "doucement",
+    "type": "adv",
+    "nuance": "douceur"
+  },
+  {
+    "romaji": "jiyu",
+    "french": "libre / liberté",
+    "type": "adj"
+  },
+  {
+    "romaji": "daitai",
+    "french": "à peu près / presque",
+    "type": "adv",
+    "nuance": "approximation"
+  },
+  {
+    "romaji": "unmei",
+    "french": "destin",
+    "type": "noun"
+  },
+  {
+    "romaji": "hajimari",
+    "french": "début / point de départ",
+    "type": "noun"
+  },
+  {
+    "romaji": "tsukaremasu ka",
+    "french": "êtes-vous fatigué ?",
+    "type": "expression",
+    "nuance": "poli"
+  },
+  {
+    "romaji": "ni au",
+    "french": "ça te va bien",
+    "type": "expression",
+    "nuance": "compliment"
+  },
+  {
+    "romaji": "ugo keru",
+    "french": "bouger",
+    "type": "verb"
+  },
+  {
+    "romaji": "ugo ke nai",
+    "french": "je ne peux pas bouger",
+    "type": "expression",
+    "nuance": "physiquement"
+  },
+  {
+    "romaji": "ki tsui",
+    "french": "serré / dur",
+    "type": "adj"
+  },
+  {
+    "romaji": "yu rui",
+    "french": "pas serré / détendu",
+    "type": "adj"
+  },
+  {
+    "romaji": "ha re",
+    "french": "ensoleillé",
+    "type": "adj"
+  },
+  {
+    "romaji": "ko ru su",
+    "french": "tuer",
+    "type": "verb"
+  },
+  {
+    "romaji": "o ki ru",
+    "french": "se lever",
+    "type": "verb"
+  },
+  {
+    "romaji": "ya me ru",
+    "french": "arrêter / stopper",
+    "type": "verb"
+  },
+  {
+    "romaji": "semai",
+    "french": "étroit / petit (espace)",
+    "type": "adj"
+  },
+  {
+    "romaji": "oshare",
+    "french": "stylé / à la mode",
+    "type": "adj",
+    "nuance": "à la mode"
+  },
+  {
+    "romaji": "usagi",
+    "french": "lapin",
+    "type": "noun"
+  },
+  {
+    "romaji": "shouganai",
+    "french": "on n'y peut rien",
+    "type": "expression",
+    "nuance": "résignation"
+  },
+  {
+    "romaji": "kechi",
+    "french": "radin",
+    "type": "adj",
+    "nuance": "avare"
+  },
+  {
+    "romaji": "dougou",
+    "french": "outil / ustensile",
+    "type": "noun"
+  },
+  {
+    "romaji": "yokatta",
+    "french": "c'était bien / heureusement",
+    "type": "expression",
+    "nuance": "soulagement"
+  },
+  {
+    "romaji": "zannen",
+    "french": "dommage / malheureusement",
+    "type": "expression",
+    "nuance": "déception"
+  },
+  {
+    "romaji": "muriyari",
+    "french": "de force / contre sa volonté",
+    "type": "adv",
+    "nuance": "contre gré"
+  },
+  {
+    "romaji": "ryoushin",
+    "french": "les parents",
+    "type": "noun"
+  },
+  {
+    "romaji": "chizu",
+    "french": "carte / map",
+    "type": "noun"
+  },
+  {
+    "romaji": "yotei",
+    "french": "planning / programme",
+    "type": "noun"
+  },
+  {
+    "romaji": "hasami",
+    "french": "ciseaux",
+    "type": "noun"
+  },
+  {
+    "romaji": "manseki",
+    "french": "complet (pas de place)",
+    "type": "adj"
+  },
+  {
+    "romaji": "kenkyuu",
+    "french": "recherche",
+    "type": "noun"
+  },
+  {
+    "romaji": "kikai",
+    "french": "opportunité / occasion",
+    "type": "noun",
+    "nuance": "occasion"
+  },
+  {
+    "romaji": "nozomi",
+    "french": "souhait / espoir",
+    "type": "noun",
+    "nuance": "espoir profond"
+  },
+  {
+    "romaji": "kiseki",
+    "french": "miracle",
+    "type": "noun"
+  },
+  {
+    "romaji": "ayashii",
+    "french": "suspect / louche",
+    "type": "adj",
+    "nuance": "suspicieux"
+  },
+  {
+    "romaji": "kayui",
+    "french": "ça démange",
+    "type": "adj",
+    "nuance": "démangeaison"
+  },
+  {
+    "romaji": "gyaku",
+    "french": "contraire / inverse",
+    "type": "noun",
+    "nuance": "inverse"
+  },
+  {
+    "romaji": "izon",
+    "french": "addiction / dépendance",
+    "type": "noun",
+    "nuance": "dépendance"
+  },
+  {
+    "romaji": "hone",
+    "french": "os",
+    "type": "noun"
+  },
+  {
+    "romaji": "kinniku",
+    "french": "muscle",
+    "type": "noun"
+  },
+  {
+    "romaji": "anzen",
+    "french": "sûr / en sécurité",
+    "type": "adj"
+  },
+  {
+    "romaji": "shometsu suru",
+    "french": "disparaître",
+    "type": "verb"
+  },
+  {
+    "romaji": "mewaku",
+    "french": "problème / dérangement",
+    "type": "noun",
+    "nuance": "dérangement"
+  },
+  {
+    "romaji": "nodo ga kawaku",
+    "french": "j'ai soif",
+    "type": "expression",
+    "nuance": "soif physique"
+  },
+  {
+    "romaji": "hiyake shita",
+    "french": "j'ai bronzé",
+    "type": "expression",
+    "nuance": "exposition au soleil"
+  },
+  {
+    "romaji": "jobu",
+    "french": "solide / robuste",
+    "type": "adj"
+  },
+  {
+    "romaji": "komaru",
+    "french": "être embêté / avoir du mal",
+    "type": "verb",
+    "nuance": "avoir des difficultés"
+  },
+  {
+    "romaji": "sentaku suru",
+    "french": "choisir / faire le choix",
+    "type": "verb",
+    "nuance": "faire un choix"
+  },
+  {
+    "romaji": "katazukeru",
+    "french": "ranger / nettoyer",
+    "type": "verb",
+    "nuance": "ranger avec soin"
+  },
+  {
+    "romaji": "nama",
+    "french": "cru (poisson)",
+    "type": "adj"
+  },
+  {
+    "romaji": "dekireba",
+    "french": "si possible",
+    "type": "expression",
+    "nuance": "si c'est possible"
+  },
+  {
+    "romaji": "kiwameru",
+    "french": "maîtriser / aller au bout de",
+    "type": "verb",
+    "nuance": "maîtriser complètement"
+  },
+  {
+    "romaji": "otona",
+    "french": "adulte",
+    "type": "noun"
+  },
+  {
+    "romaji": "nokoru",
+    "french": "rester / rester des restes",
+    "type": "verb",
+    "nuance": "rester en réserve"
+  },
+  {
+    "romaji": "hakkiri",
+    "french": "clairement",
+    "type": "adv"
+  },
+  {
+    "romaji": "naosu",
+    "french": "réparer / soigner",
+    "type": "verb",
+    "nuance": "réparer ou guérir"
+  },
+  {
+    "romaji": "hashiru",
+    "french": "courir",
+    "type": "verb"
+  },
+  {
+    "romaji": "hito gomi",
+    "french": "la foule",
+    "type": "noun"
+  },
+  {
+    "romaji": "fuben",
+    "french": "pas pratique / inconvénient",
+    "type": "adj"
+  },
+  {
+    "romaji": "nagara",
+    "french": "pendant que (faire 2 choses)",
+    "type": "particle"
+  },
+  {
+    "romaji": "itsumo",
+    "french": "toujours / comme d'habitude",
+    "type": "adv"
+  },
+  {
+    "romaji": "hitori goto",
+    "french": "parler tout seul",
+    "type": "expression",
+    "nuance": "monologue"
+  },
+  {
+    "romaji": "iwake",
+    "french": "excuse",
+    "type": "noun"
+  },
+  {
+    "romaji": "kouki",
+    "french": "ambiance",
+    "type": "noun"
+  },
+  {
+    "romaji": "tsumi",
+    "french": "péché / faute",
+    "type": "noun"
+  },
+  {
+    "romaji": "muda",
+    "french": "gaspillage",
+    "type": "noun"
+  },
+  {
+    "romaji": "kigen",
+    "french": "humeur",
+    "type": "noun"
+  },
+  {
+    "romaji": "sakuhin",
+    "french": "oeuvre (série, film, peinture)",
+    "type": "noun"
+  },
+  {
+    "romaji": "kieru",
+    "french": "disparaître / s'éteindre",
+    "type": "verb",
+    "nuance": "disparaître complètement"
+  },
+  {
+    "romaji": "fuan",
+    "french": "anxieux / inquiet",
+    "type": "adj"
+  },
+  {
+    "romaji": "tsurete",
+    "french": "emmène-moi",
+    "type": "expression",
+    "nuance": "emmène-moi avec toi"
+  },
+  {
+    "romaji": "tsuku",
+    "french": "arriver à destination",
+    "type": "verb"
+  },
+  {
+    "romaji": "kan",
+    "french": "intuition",
+    "type": "noun"
+  },
+  {
+    "romaji": "hadaka",
+    "french": "nu",
+    "type": "adj"
+  },
+  {
+    "romaji": "jisatsu",
+    "french": "se suicider",
+    "type": "noun"
+  },
+  {
+    "romaji": "kininaru",
+    "french": "être curieux / s'inquiéter",
+    "type": "verb",
+    "nuance": "être curieux de"
+  },
+  {
+    "romaji": "kinchou suru",
+    "french": "stresser / être nerveux",
+    "type": "verb",
+    "nuance": "se sentir nerveux"
+  },
+  {
+    "romaji": "shourai",
+    "french": "avenir / futur",
+    "type": "noun"
+  },
+  {
+    "romaji": "sora",
+    "french": "ciel",
+    "type": "noun"
+  },
+  {
+    "romaji": "sumitai",
+    "french": "je veux vivre (quelque part)",
+    "type": "expression",
+    "nuance": "envie de vivre"
+  },
+  {
+    "romaji": "damaru",
+    "french": "garder le silence",
+    "type": "verb"
+  },
+  {
+    "romaji": "mokuteki",
+    "french": "objectif / intention",
+    "type": "noun"
+  },
+  {
+    "romaji": "hanaji",
+    "french": "saignement du nez",
+    "type": "noun"
+  },
+  {
+    "romaji": "shizuka",
+    "french": "calme / silencieux",
+    "type": "adj"
+  },
+  {
+    "romaji": "kuukou",
+    "french": "aéroport",
+    "type": "noun"
+  },
+  {
+    "romaji": "niwa",
+    "french": "jardin",
+    "type": "noun"
+  },
+  {
+    "romaji": "youbinkyoku",
+    "french": "la poste",
+    "type": "noun"
+  },
+  {
+    "romaji": "muryou",
+    "french": "gratuit",
+    "type": "adj"
+  },
+  {
+    "romaji": "heta",
+    "french": "pas bon à / mauvais en",
+    "type": "adj",
+    "nuance": "peu flatteur"
+  },
+  {
+    "romaji": "tanjoubi",
+    "french": "anniversaire",
+    "type": "noun"
+  },
+  {
+    "romaji": "tameru",
+    "french": "économiser",
+    "type": "verb"
+  },
+  {
+    "romaji": "tokei",
+    "french": "montre / horloge",
+    "type": "noun"
+  },
+  {
+    "romaji": "ijou desu",
+    "french": "c'est tout (après avoir commandé)",
+    "type": "expression",
+    "nuance": "finir de commander"
+  },
+  {
+    "romaji": "ase",
+    "french": "transpiration",
+    "type": "noun"
+  },
+  {
+    "romaji": "hako",
+    "french": "boîte",
+    "type": "noun"
+  },
+  {
+    "romaji": "shindoi",
+    "french": "fatigué / pesant (Kansai)",
+    "type": "adj",
+    "nuance": "régional"
+  },
+  {
+    "romaji": "konya",
+    "french": "ce soir",
+    "type": "adv"
+  },
+  {
+    "romaji": "kesa",
+    "french": "ce matin",
+    "type": "adv"
+  },
+  {
+    "romaji": "iki suru",
+    "french": "respirer",
+    "type": "verb"
+  },
+  {
+    "romaji": "nimotsu",
+    "french": "bagages / valise",
+    "type": "noun"
+  },
+  {
+    "romaji": "inaka",
+    "french": "campagne / province",
+    "type": "noun",
+    "nuance": "rural"
+  },
+  {
+    "romaji": "nigiyaka",
+    "french": "animé / bruyant",
+    "type": "adj",
+    "nuance": "bruyant"
+  },
+  {
+    "romaji": "hima",
+    "french": "libre / temps libre",
+    "type": "adj"
+  },
+  {
+    "romaji": "gamman",
+    "french": "patience / endurance",
+    "type": "noun",
+    "nuance": "endurance"
+  },
+  {
+    "romaji": "jishin",
+    "french": "confiance en soi / tremblement de terre",
+    "type": "noun",
+    "nuance": "double sens"
+  },
+  {
+    "romaji": "jouken",
+    "french": "condition / exigence",
+    "type": "noun"
+  },
+  {
+    "romaji": "ryokou sha",
+    "french": "touriste",
+    "type": "noun"
+  },
+  {
+    "romaji": "kimazui",
+    "french": "gênant / awkward",
+    "type": "adj",
+    "nuance": "gênant"
+  },
+  {
+    "romaji": "dasu",
+    "french": "sortir / révéler",
+    "type": "verb",
+    "nuance": "sortir"
+  },
+  {
+    "romaji": "shikkari shite",
+    "french": "sois fort / ressaisis-toi",
+    "type": "expression",
+    "nuance": "encouragement"
+  },
+  {
+    "romaji": "subete",
+    "french": "tout / l'ensemble",
+    "type": "noun"
+  },
+  {
+    "romaji": "shikashi",
+    "french": "cependant / mais",
+    "type": "conj"
+  },
+  {
+    "romaji": "miryoku",
+    "french": "charme / attrait",
+    "type": "noun"
+  },
+  {
+    "romaji": "kowareru",
+    "french": "se casser / être endommagé",
+    "type": "verb"
+  },
+  {
+    "romaji": "chikara",
+    "french": "force",
+    "type": "noun"
+  },
+  {
+    "romaji": "shiru",
+    "french": "savoir / connaître",
+    "type": "verb"
+  },
+  {
+    "romaji": "yaritai",
+    "french": "je veux le faire",
+    "type": "expression",
+    "nuance": "désir"
+  },
+  {
+    "romaji": "kashimasu",
+    "french": "prêter",
+    "type": "verb"
+  },
+  {
+    "romaji": "kaesu",
+    "french": "rendre / retourner",
+    "type": "verb"
+  },
+  {
+    "romaji": "bimyou",
+    "french": "nuancé / délicat / pas terrible",
+    "type": "adj",
+    "nuance": "nuancé"
+  },
+  {
+    "romaji": "dokushin",
+    "french": "célibataire",
+    "type": "noun"
+  },
+  {
+    "romaji": "nugu",
+    "french": "se déshabiller",
+    "type": "verb"
+  },
+  {
+    "romaji": "dekakeru",
+    "french": "sortir / partir",
+    "type": "verb"
+  },
+  {
+    "romaji": "omakasete",
+    "french": "laisse-moi m'en charger",
+    "type": "expression",
+    "nuance": "poli"
+  },
+  {
+    "romaji": "kyomi ga aru",
+    "french": "cela m'intéresse",
+    "type": "expression",
+    "nuance": "intérêt"
+  },
+  {
+    "romaji": "ikinari",
+    "french": "soudainement",
+    "type": "adv"
+  },
+  {
+    "romaji": "momegoto",
+    "french": "dispute / bagarre",
+    "type": "noun"
+  },
+  {
+    "romaji": "uragiri mono",
+    "french": "traître",
+    "type": "noun"
+  },
+  {
+    "romaji": "tsunagaru",
+    "french": "se connecter / se relier",
+    "type": "verb"
+  },
+  {
+    "romaji": "orimasu",
+    "french": "descendre (véhicule)",
+    "type": "verb"
+  },
+  {
+    "romaji": "mane suru",
+    "french": "imiter / mimer",
+    "type": "verb"
+  },
+  {
+    "romaji": "kuyashii",
+    "french": "frustrant / rageant",
+    "type": "adj"
+  },
+  {
+    "romaji": "annai shimasu",
+    "french": "guider / accompagner",
+    "type": "verb",
+    "nuance": "poli"
+  },
+  {
+    "romaji": "manzoku",
+    "french": "satisfait",
+    "type": "adj"
+  },
+  {
+    "romaji": "shurui",
+    "french": "type / variété / sorte",
+    "type": "noun"
+  },
+  {
+    "romaji": "keiken",
+    "french": "expérience",
+    "type": "noun"
+  },
+  {
+    "romaji": "iken",
+    "french": "avis / opinion",
+    "type": "noun"
+  },
+  {
+    "romaji": "kyomi",
+    "french": "intérêt",
+    "type": "noun"
+  },
+  {
+    "romaji": "katachi ga aru",
+    "french": "ça vaut le coup",
+    "type": "expression",
+    "nuance": "valeur"
+  },
+  {
+    "romaji": "yakusoku",
+    "french": "promesse / rendez-vous",
+    "type": "noun"
+  },
+  {
+    "romaji": "maniau",
+    "french": "arriver à temps",
+    "type": "verb"
+  },
+  {
+    "romaji": "soro soro",
+    "french": "il est temps de / bientôt",
+    "type": "expression",
+    "nuance": "proximité"
+  },
+  {
+    "romaji": "tokubetsu",
+    "french": "spécial / particulier",
+    "type": "adj"
+  },
+  {
+    "romaji": "yappari",
+    "french": "comme je pensais / finalement",
+    "type": "adv",
+    "nuance": "confirmation"
+  },
+  {
+    "romaji": "toriaezu",
+    "french": "pour commencer / de toute façon",
+    "type": "adv",
+    "nuance": "début"
+  },
+  {
+    "romaji": "deru",
+    "french": "sortir",
+    "type": "verb"
+  },
+  {
+    "romaji": "yorokonde",
+    "french": "avec plaisir",
+    "type": "adv"
+  },
+  {
+    "romaji": "tsuba",
+    "french": "salive",
+    "type": "noun"
+  },
+  {
+    "romaji": "tsumori",
+    "french": "intention / plan",
+    "type": "noun"
+  },
+  {
+    "romaji": "wazato da yo",
+    "french": "c'est fait exprès",
+    "type": "expression",
+    "nuance": "intention"
+  },
+  {
+    "romaji": "kokai shinai",
+    "french": "sans regrets",
+    "type": "expression",
+    "nuance": "sans regret"
+  },
+  {
+    "romaji": "karui",
+    "french": "léger",
+    "type": "adj"
+  },
+  {
+    "romaji": "akarui",
+    "french": "lumineux / joyeux",
+    "type": "adj"
+  },
+  {
+    "romaji": "kurai",
+    "french": "sombre",
+    "type": "adj"
+  },
+  {
+    "romaji": "tama ni",
+    "french": "de temps en temps",
+    "type": "adv",
+    "nuance": "occasionnellement"
+  },
+  {
+    "romaji": "chouji wa dou desu ka",
+    "french": "comment ça va ?",
+    "type": "expression",
+    "nuance": "formule de politesse"
+  },
+  {
+    "romaji": "itami",
+    "french": "douleur",
+    "type": "noun"
+  },
+  {
+    "romaji": "moriagaru",
+    "french": "s'exciter / monter en intensité",
+    "type": "verb",
+    "nuance": "augmenter en intensité"
+  },
+  {
+    "romaji": "anata no sei janai",
+    "french": "ce n'est pas ta faute",
+    "type": "expression",
+    "nuance": "pour rassurer"
+  },
+  {
+    "romaji": "totte kite",
+    "french": "ramène-le moi",
+    "type": "expression",
+    "nuance": "familièrement"
+  },
+  {
+    "romaji": "okureru",
+    "french": "être en retard",
+    "type": "verb"
+  },
+  {
+    "romaji": "igokochi ii",
+    "french": "confortable",
+    "type": "expression",
+    "nuance": "physiquement"
+  },
+  {
+    "romaji": "atto iu ma",
+    "french": "le temps passe vite",
+    "type": "expression",
+    "nuance": "litt. en un battement de cils"
+  },
+  {
+    "romaji": "shukudai",
+    "french": "devoirs",
+    "type": "noun"
+  },
+  {
+    "romaji": "renshuu",
+    "french": "pratiquer / s'entraîner",
+    "type": "verb"
+  },
+  {
+    "romaji": "genkai",
+    "french": "limite / à bout",
+    "type": "noun"
+  },
+  {
+    "romaji": "watasu",
+    "french": "donner / remettre",
+    "type": "verb"
+  },
+  {
+    "romaji": "kongoku",
+    "french": "nationalité / pays d'origine",
+    "type": "noun"
+  },
+  {
+    "romaji": "shokuji",
+    "french": "repas",
+    "type": "noun"
+  },
+  {
+    "romaji": "kimeru",
+    "french": "décider / choisir",
+    "type": "verb"
+  },
+  {
+    "romaji": "agemasu",
+    "french": "donner (à quelqu'un d'autre)",
+    "type": "verb"
+  },
+  {
+    "romaji": "tabi",
+    "french": "voyage / trip",
+    "type": "noun"
+  },
+  {
+    "romaji": "hotondo",
+    "french": "la plupart / presque tout",
+    "type": "adv",
+    "nuance": "généralement"
+  },
+  {
+    "romaji": "nareru",
+    "french": "s'habituer",
+    "type": "verb"
+  },
+  {
+    "romaji": "fukushuu",
+    "french": "révision",
+    "type": "noun"
+  },
+  {
+    "romaji": "sekinin",
+    "french": "responsabilité",
+    "type": "noun"
+  },
+  {
+    "romaji": "yoyaku",
+    "french": "réservation",
+    "type": "noun"
+  },
+  {
+    "romaji": "yubi",
+    "french": "doigt",
+    "type": "noun"
+  },
+  {
+    "romaji": "doryoku",
+    "french": "efforts",
+    "type": "noun"
+  },
+  {
+    "romaji": "medatsu",
+    "french": "se faire remarquer",
+    "type": "verb"
+  },
+  {
+    "romaji": "konderu",
+    "french": "bondé / plein de monde",
+    "type": "adj"
+  },
+  {
+    "romaji": "setsumei shite",
+    "french": "explique-moi",
+    "type": "expression",
+    "nuance": "formellement"
+  },
+  {
+    "romaji": "monogatari",
+    "french": "conte / histoire",
+    "type": "noun"
+  },
+  {
+    "romaji": "okyakusama",
+    "french": "client (respectueux)",
+    "type": "noun"
+  },
+  {
+    "romaji": "dame",
+    "french": "mauvais / interdit / non",
+    "type": "adj",
+    "nuance": "interdit"
+  },
+  {
+    "romaji": "shaberu",
+    "french": "parler / bavarder",
+    "type": "verb"
+  },
+  {
+    "romaji": "tsukiatte iru",
+    "french": "être en couple",
+    "type": "verb"
+  },
+  {
+    "romaji": "shuukan",
+    "french": "habitude",
+    "type": "noun"
+  },
+  {
+    "romaji": "fuwa fuwa",
+    "french": "duveteux / moelleux",
+    "type": "adj",
+    "nuance": "texture"
+  },
+  {
+    "romaji": "setsumei",
+    "french": "explication",
+    "type": "noun"
+  },
+  {
+    "romaji": "shin pai shinai de",
+    "french": "ne t'inquiète pas",
+    "type": "expression",
+    "nuance": "rassurant"
+  },
+  {
+    "romaji": "musashigata",
+    "french": "je me suis trompé",
+    "type": "expression",
+    "nuance": "erreur"
+  },
+  {
+    "romaji": "mazu",
+    "french": "d'abord / premièrement",
+    "type": "adv",
+    "nuance": "prioritairement"
+  },
+  {
+    "romaji": "omoide",
+    "french": "souvenir / photo souvenir",
+    "type": "noun"
+  },
+  {
+    "romaji": "hirune suru",
+    "french": "faire une sieste",
+    "type": "verb"
+  },
+  {
+    "romaji": "tamesu",
+    "french": "essayer / tester",
+    "type": "verb"
+  },
+  {
+    "romaji": "saiwai",
+    "french": "bonheur / chance",
+    "type": "noun"
+  },
+  {
+    "romaji": "wakaru",
+    "french": "comprendre",
+    "type": "verb"
+  },
+  {
+    "romaji": "hairu",
+    "french": "entrer",
+    "type": "verb"
+  },
+  {
+    "romaji": "korobu",
+    "french": "tomber",
+    "type": "verb"
+  },
+  {
+    "romaji": "hana kin",
+    "french": "vendredi soir (sortie)",
+    "type": "expression",
+    "nuance": "sortie entre amis"
+  },
+  {
+    "romaji": "nemuboku",
+    "french": "manque de sommeil / cernes",
+    "type": "noun",
+    "nuance": "cercles sous les yeux"
+  },
+  {
+    "romaji": "yuumei",
+    "french": "célèbre / connu",
+    "type": "adj"
+  },
+  {
+    "romaji": "wakai",
+    "french": "jeune",
+    "type": "adj"
+  },
+  {
+    "romaji": "sasuga",
+    "french": "comme on pouvait s'y attendre / t'es le meilleur",
+    "type": "expression",
+    "nuance": "expression d'admiration"
+  },
+  {
+    "romaji": "kyoudai",
+    "french": "frères et soeurs",
+    "type": "noun"
+  },
+  {
+    "romaji": "jimusho",
+    "french": "bureau (lieu de travail)",
+    "type": "noun"
+  },
+  {
+    "romaji": "kion",
+    "french": "température",
+    "type": "noun"
+  },
+  {
+    "romaji": "jouchou",
+    "french": "tiède",
+    "type": "adj"
+  },
+  {
+    "romaji": "oshiete kudasai",
+    "french": "expliquez-moi s'il vous plaît",
+    "type": "expression",
+    "nuance": "poli"
+  },
+  {
+    "romaji": "byouin",
+    "french": "hôpital",
+    "type": "noun"
+  },
+  {
+    "romaji": "kira kira",
+    "french": "qui brille / étincelant",
+    "type": "adj",
+    "nuance": "brillant, scintillant"
+  },
+  {
+    "romaji": "hokori",
+    "french": "fierté",
+    "type": "noun"
+  },
+  {
+    "romaji": "nekojita",
+    "french": "se brûler la langue",
+    "type": "expression",
+    "nuance": "se brûler la langue par accident"
+  },
+  {
+    "romaji": "omou",
+    "french": "penser / croire",
+    "type": "verb"
+  },
+  {
+    "romaji": "kangaeru",
+    "french": "réfléchir / penser",
+    "type": "verb",
+    "nuance": "réfléchir profondément"
+  },
+  {
+    "romaji": "muzukashii",
+    "french": "difficile",
+    "type": "adj"
+  },
+  {
+    "romaji": "yasashii",
+    "french": "gentil / facile",
+    "type": "adj"
+  },
+  {
+    "romaji": "tanoshii",
+    "french": "amusant / joyeux",
+    "type": "adj"
+  },
+  {
+    "romaji": "kowai",
+    "french": "effrayant / avoir peur",
+    "type": "adj"
+  },
+  {
+    "romaji": "ureshii",
+    "french": "content / heureux",
+    "type": "adj"
+  },
+  {
+    "romaji": "itai",
+    "french": "ça fait mal",
+    "type": "adj"
+  },
+  {
+    "romaji": "samui",
+    "french": "froid (température)",
+    "type": "adj"
+  },
+  {
+    "romaji": "atsui",
+    "french": "chaud",
+    "type": "adj"
+  },
+  {
+    "romaji": "hayai",
+    "french": "rapide / tôt",
+    "type": "adj"
+  },
+  {
+    "romaji": "taberu",
+    "french": "manger",
+    "type": "verb"
+  },
+  {
+    "romaji": "nomu",
+    "french": "boire",
+    "type": "verb"
+  },
+  {
+    "romaji": "miru",
+    "french": "regarder / voir",
+    "type": "verb"
+  },
+  {
+    "romaji": "kiku",
+    "french": "écouter / demander",
+    "type": "verb",
+    "nuance": "écouter attentivement"
+  },
+  {
+    "romaji": "hanasu",
+    "french": "parler / raconter",
+    "type": "verb"
+  },
+  {
+    "romaji": "aruku",
+    "french": "marcher",
+    "type": "verb"
+  },
+  {
+    "romaji": "oyogu",
+    "french": "nager",
+    "type": "verb"
+  },
+  {
+    "romaji": "kaeru",
+    "french": "rentrer à la maison",
+    "type": "verb"
+  },
+  {
+    "romaji": "kau",
+    "french": "acheter",
+    "type": "verb"
+  },
+  {
+    "romaji": "uru",
+    "french": "vendre",
+    "type": "verb"
+  },
+  {
+    "romaji": "tsukuru",
+    "french": "créer / faire",
+    "type": "verb"
+  },
+  {
+    "romaji": "iku",
+    "french": "aller",
+    "type": "verb"
+  },
+  {
+    "romaji": "kiru",
+    "french": "couper / porter (vêtement)",
+    "type": "verb",
+    "nuance": "couper ou porter"
+  }
 ]

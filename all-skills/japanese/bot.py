@@ -396,6 +396,11 @@ RÈGLES STRICTES :
 
 Pour CHAQUE mot, ce format exact :
 *1.* MOT (hiragana ou katakana) — traduction
+↳ Si la traduction simple est imprécise pour ce mot (expressions, mots
+   à nuance, valeurs culturelles), ajoute une 2e ligne :
+   Nuance : <précision contextuelle ou traduction littérale>
+   Exemple : 'atto iu ma — en un instant / Nuance : litt. en un battement de cils (durée d\'une exclamation)'.
+   'chōdoii — parfait / Nuance : litt. juste la bonne dose, le bon équilibre.'
 Astuce : association mémo via une sonorité française familière (image vivante, drôle)
 Exemple : phrase entière en hiragana (romaji) = traduction française
 
@@ -1259,11 +1264,16 @@ async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) ->
             continue
 
         try:
-            # IMPORTANT : nommer le buffer avec une extension .mp4 sinon Telegram
-            # le traite comme un application/octet-stream non-jouable au lieu d'un GIF
+            # send_video au lieu de send_animation → vrai player Telegram avec
+            # contrôles (play/pause, scrub, save) au lieu d'un loop auto silencieux.
             buf = io.BytesIO(data)
             buf.name = f"redgifs_{gid}.mp4"
-            await bot.send_animation(chat_id=chat_id, animation=buf, caption=caption)
+            await bot.send_video(
+                chat_id=chat_id,
+                video=buf,
+                caption=caption,
+                supports_streaming=True,
+            )
             recent = p.setdefault("recent_redgifs_ids", [])
             recent.append(gid)
             p["recent_redgifs_ids"] = recent[-100:]
@@ -1300,6 +1310,38 @@ async def _eporner_fetch_top(query: str, limit: int = 50) -> list:
     except Exception as e:
         print(f"[eporner] fetch error ({query}): {e}")
         return []
+
+async def _eporner_extract_mp4(page_url: str) -> str:
+    """Scrape la page video eporner pour récupérer l'URL MP4 directe.
+    Returns None si extraction échoue (HTML changé, géoblocage, etc.)."""
+    if not page_url:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=15, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://www.eporner.com/"}) as client:
+            r = await client.get(page_url)
+            if r.status_code != 200:
+                return None
+            html = r.text
+            # Patterns connus pour MP4 dans les pages eporner :
+            # 1) sources HTML5 <source src="...mp4"...>
+            # 2) JS config "videoUrl": "...mp4..." ou "src":"..."
+            # 3) hash-based URLs : https://www.eporner.com/dl/<hash>/...mp4
+            import re as _re
+            patterns = [
+                r'src="(https://[^"]+\.mp4[^"]*)"',
+                r"['\"](https?://[^'\"]+\.mp4[^'\"]*)['\"]",
+                r'hash:\s*["\']([0-9a-f]+)["\']',
+            ]
+            for pat in patterns:
+                for m in _re.finditer(pat, html):
+                    cand = m.group(1)
+                    if cand.startswith("http") and ".mp4" in cand:
+                        return cand
+            return None
+    except Exception as e:
+        print(f"[eporner] mp4 extract error: {e}")
+        return None
+
 
 async def _send_eporner_reward(bot, chat_id: int, p: dict, theme: str = None) -> bool:
     if theme:
@@ -1378,17 +1420,44 @@ async def _send_eporner_reward(bot, chat_id: int, p: dict, theme: str = None) ->
             _blacklist(vid)
             continue
 
-        try:
-            await bot.send_photo(chat_id=chat_id, photo=io.BytesIO(data), caption=caption)
-            recent = p.setdefault("recent_eporner_ids", [])
-            recent.append(vid)
-            p["recent_eporner_ids"] = recent[-100:]
-            print(f"[eporner] sent vid {vid} ({len(data)//1024} KB)")
-            return True
-        except Exception as e:
-            print(f"[eporner] try {attempt}/5 vid {vid} send error: {e}")
-            _blacklist(vid)
-            continue
+        # Tentative 1 : envoyer la VRAIE VIDÉO (MP4 extrait depuis la page)
+        sent_as_video = False
+        if page_url:
+            mp4_url = await _eporner_extract_mp4(page_url)
+            if mp4_url:
+                try:
+                    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": _REDDIT_UA, "Referer": "https://www.eporner.com/"}) as client:
+                        vr = await client.get(mp4_url)
+                        if vr.status_code == 200 and len(vr.content) <= 49_000_000:  # 50MB cap Telegram send_video
+                            vbuf = io.BytesIO(vr.content)
+                            vbuf.name = f"eporner_{vid}.mp4"
+                            await bot.send_video(
+                                chat_id=chat_id,
+                                video=vbuf,
+                                caption=caption,
+                                supports_streaming=True,
+                            )
+                            sent_as_video = True
+                            print(f"[eporner] sent VIDEO vid {vid} ({len(vr.content)//1024} KB)")
+                        else:
+                            print(f"[eporner] mp4 vid {vid} status={vr.status_code} size={len(vr.content)//1024}KB → fallback photo")
+                except Exception as e:
+                    print(f"[eporner] video send error for vid {vid}: {e} → fallback photo")
+
+        # Tentative 2 (fallback) : thumbnail + lien
+        if not sent_as_video:
+            try:
+                await bot.send_photo(chat_id=chat_id, photo=io.BytesIO(data), caption=caption)
+                print(f"[eporner] sent thumb vid {vid} ({len(data)//1024} KB)")
+            except Exception as e:
+                print(f"[eporner] try {attempt}/5 vid {vid} send error: {e}")
+                _blacklist(vid)
+                continue
+
+        recent = p.setdefault("recent_eporner_ids", [])
+        recent.append(vid)
+        p["recent_eporner_ids"] = recent[-100:]
+        return True
     return False
 
 async def _send_rule34_reward(bot, chat_id: int, p: dict, theme: str = None) -> bool:
@@ -1974,6 +2043,87 @@ async def cmd_revision(update: Update, context: ContextTypes.DEFAULT_TYPE):
     save_progress(p)
 
 
+async def cmd_correct(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Corrige une entrée du vocab.
+    Syntaxes :
+      /correct <romaji> : <nouvelle_trad>
+        → met à jour la traduction
+      /correct <ancien_romaji> > <nouveau_romaji> : <nouvelle_trad>
+        → remplace le romaji ET la traduction
+      /correct supprime <romaji>
+        → supprime l'entrée
+    """
+    if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
+        return
+    args = " ".join(context.args).strip() if context.args else ""
+    if not args:
+        await safe_send(update.message,
+            "Syntaxes :\n"
+            "  /correct <romaji> : <nouvelle_trad>\n"
+            "  /correct <ancien_romaji> > <nouveau_romaji> : <nouvelle_trad>\n"
+            "  /correct supprime <romaji>"
+        )
+        return
+
+    vocab = load_vocab()
+
+    # Mode suppression
+    if args.lower().startswith("supprime "):
+        target = args[len("supprime "):].strip().lower()
+        new_vocab = [v for v in vocab if v["romaji"].lower() != target]
+        if len(new_vocab) == len(vocab):
+            await safe_send(update.message, f"❌ Aucun mot '{target}' trouvé dans le vocab.")
+            return
+        with open(VOCAB_FILE, "w", encoding="utf-8") as f:
+            json.dump(new_vocab, f, ensure_ascii=False, indent=2)
+        await safe_send(update.message, f"🗑 Supprimé : {target} ({len(vocab) - len(new_vocab)} entrée(s) retirée(s))")
+        return
+
+    # Mode remplacement de romaji + trad
+    if ">" in args:
+        parts = args.split(">", 1)
+        old_romaji = parts[0].strip().lower()
+        rest = parts[1]
+        if ":" not in rest:
+            await safe_send(update.message, "Format : /correct <ancien> > <nouveau> : <traduction>")
+            return
+        new_romaji, new_french = rest.split(":", 1)
+        new_romaji = new_romaji.strip().lower()
+        new_french = new_french.strip()
+        updated = 0
+        for v in vocab:
+            if v["romaji"].lower() == old_romaji:
+                v["romaji"] = new_romaji
+                v["french"] = new_french
+                updated += 1
+        if updated == 0:
+            await safe_send(update.message, f"❌ Aucun mot '{old_romaji}' trouvé.")
+            return
+        with open(VOCAB_FILE, "w", encoding="utf-8") as f:
+            json.dump(vocab, f, ensure_ascii=False, indent=2)
+        await safe_send(update.message, f"✏️ Mis à jour : {old_romaji} → {new_romaji} = {new_french} ({updated} entrée(s))")
+        return
+
+    # Mode simple : juste la traduction
+    if ":" not in args:
+        await safe_send(update.message, "Format : /correct <romaji> : <nouvelle_trad>")
+        return
+    romaji, new_french = args.split(":", 1)
+    romaji = romaji.strip().lower()
+    new_french = new_french.strip()
+    updated = 0
+    for v in vocab:
+        if v["romaji"].lower() == romaji:
+            v["french"] = new_french
+            updated += 1
+    if updated == 0:
+        await safe_send(update.message, f"❌ Aucun mot '{romaji}' trouvé. /nouveau pour l'ajouter.")
+        return
+    with open(VOCAB_FILE, "w", encoding="utf-8") as f:
+        json.dump(vocab, f, ensure_ascii=False, indent=2)
+    await safe_send(update.message, f"✏️ {romaji} = {new_french} ({updated} entrée(s) mise(s) à jour)")
+
+
 async def cmd_logs(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Retourne les N dernières lignes du log d'interactions (default 50, max 200)."""
     if str(update.effective_chat.id) != str(TELEGRAM_CHAT_ID):
@@ -2265,6 +2415,9 @@ async def cmd_aide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/revision [N] — session pratique sur N mots aléatoires (def 20, max 50) → 🎬\n"
         "/boss — lancer manuellement le Boss du samedi (si reporté)\n"
         "/logs [N] — voir les N dernières interactions (def 50, max 200)\n"
+        "/correct <romaji> : <trad> — corriger la traduction d'un mot\n"
+        "/correct <ancien> > <nouveau> : <trad> — remplacer romaji+trad\n"
+        "/correct supprime <romaji> — retirer un mot du vocab\n"
         "    Pendant un quiz, tape ? pour avoir un indice (compte comme partiel)\n"
         "/rang — ton rang, streak et stats\n"
         "/mot <terme> — chercher un mot (romaji ou français)\n"
@@ -3039,6 +3192,7 @@ def main():
     app.add_handler(CommandHandler(["revision", "marathon"], cmd_revision))
     app.add_handler(CommandHandler("boss",     cmd_boss))
     app.add_handler(CommandHandler("logs",     cmd_logs))
+    app.add_handler(CommandHandler("correct",  cmd_correct))
     app.add_handler(CommandHandler("nouveau",  cmd_nouveau))
     app.add_handler(CommandHandler("connu",    cmd_connu))
     app.add_handler(CommandHandler("rang",     cmd_rang))

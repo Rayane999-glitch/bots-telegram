@@ -1300,7 +1300,7 @@ async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) ->
             bl.append(gid)
         p["redgifs_blacklist"] = bl[-500:]
 
-    TG_ANIM_MAX = 19_000_000  # 20MB max send_animation
+    TG_ANIM_MAX = 35_000_000  # ~35MB : pool plus large (Telegram autorise 50MB), safe sur VM 256MB
     for attempt, g in enumerate(candidates[:5], 1):
         gid = str(g.get("id"))
         urls = g.get("urls", {}) or {}
@@ -1670,6 +1670,31 @@ async def _send_pool_reward(bot, chat_id: int, p: dict) -> bool:
 PHOTO_SOURCES = ("rule34", "eporner")   # ORDRE FIXE : rule34 prioritaire, eporner fallback
 GIF_SOURCES   = ("redgifs",)             # animés (MP4 lus en GIF par Telegram)
 
+# ── Routage des récompenses par THÈME (règle Rayane) ───────────────────────────
+# JAV (uniforme, schoolgirl, hypno, humiliation…) → eporner (image + lien)
+# Réel classique (feet, blowjob, rough…)          → redgifs (gif / mini-vidéo)
+# Dessins (one piece, mulan, jasmine…)            → rule34  (image)
+# Surchargeable via env JAV_THEMES / DRAWING_THEMES (listes séparées par virgules).
+_JAV_DEFAULT     = {"jav", "schoolgirl", "school girl", "uniform", "uniforme",
+                    "hypno", "humiliation"}
+_DRAWING_DEFAULT = {"one piece", "mulan", "jasmine", "hentai", "rule34",
+                    "cartoon", "anime"}
+
+def _theme_set(env_name: str, default: set) -> set:
+    raw = os.getenv(env_name, "").strip()
+    if not raw:
+        return default
+    return {t.strip().lower().replace("_", " ") for t in raw.replace(";", ",").split(",") if t.strip()}
+
+def _route_source(theme: str) -> str:
+    """Renvoie la source à utiliser pour un thème donné."""
+    t = (theme or "").lower().strip().replace("_", " ")
+    if "jav" in t or t in _theme_set("JAV_THEMES", _JAV_DEFAULT):
+        return "eporner"
+    if t in _theme_set("DRAWING_THEMES", _DRAWING_DEFAULT):
+        return "rule34"
+    return "redgifs"
+
 # Bonus déclenché quand l'utilisateur répond en hiragana → QCM custom avec
 # thèmes JAV ciblés, forcé sur eporner (vraies vidéos).
 HIRAGANA_BONUS = {
@@ -1713,18 +1738,14 @@ async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str 
     Sinon ordre selon le tier — alternance redgifs/eporner pour le tier 'gif'."""
     if force_source:
         sources = [force_source]
+    elif theme:
+        # Routage STRICT par thème (pas de fallback cross-catégorie : on ne sert
+        # JAMAIS du redgifs pour un thème JAV, ni de l'eporner pour un thème gif).
+        sources = [_route_source(theme)]
     elif tier == "photo":
         sources = list(PHOTO_SOURCES)  # rule34 → eporner fallback
     elif tier == "gif":
-        # Alternance redgifs ↔ eporner pour variété
-        last = p.get("last_gif_source")
-        if last == "redgifs":
-            sources = ["eporner", "redgifs"]   # eporner first cette fois
-        elif last == "eporner":
-            sources = ["redgifs", "eporner"]   # redgifs first cette fois
-        else:
-            # Premier reward du genre — random
-            sources = ["redgifs", "eporner"] if random.random() < 0.5 else ["eporner", "redgifs"]
+        sources = list(GIF_SOURCES)
     else:
         sources = list(GIF_SOURCES)
     for src in sources:

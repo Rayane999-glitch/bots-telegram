@@ -1936,7 +1936,7 @@ async def queue_rewards(bot, chat_id: int, triggers: list, force: bool = False) 
         save_progress(p)
         # Si des rewards custom-theme restent, on affiche un QCM pour le 1er
         if remaining:
-            await _show_reward_qcm(bot, chat_id, remaining, [])
+            await _show_reward_qcm(bot, chat_id, remaining, p)
         return sent
 
 

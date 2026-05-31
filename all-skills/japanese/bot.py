@@ -1584,13 +1584,17 @@ async def _send_rule34_reward(bot, chat_id: int, p: dict, theme: str = None) -> 
         if str(post.get("id")) not in seen
         and str(post.get("id")) not in blacklist
     ]
-    if not candidates:
-        candidates = [post for post in valid if str(post.get("id")) not in blacklist] or valid
-
-    # Tri : posts avec vrai sample d'abord, puis score décroissant
-    candidates.sort(key=post_score, reverse=True)
-    pool = candidates[:30]
-    random.shuffle(pool)
+    if candidates:
+        # Nouveautés : tri sample d'abord puis score décroissant
+        candidates.sort(key=post_score, reverse=True)
+        pool = candidates[:30]
+        random.shuffle(pool)
+    else:
+        # Pool déjà vu → recycle le PLUS ANCIEN d'abord (jamais 2x le récent).
+        _order = {rid: i for i, rid in enumerate(p.get("recent_rule34_ids", []))}
+        recycled = [post for post in valid if str(post.get("id")) not in blacklist] or list(valid)
+        recycled.sort(key=lambda post: _order.get(str(post.get("id")), -1))
+        pool = recycled[:30]
 
     # Essaie jusqu'à 8 posts en téléchargeant nous-mêmes (check taille + bytes upload)
     TG_PHOTO_MAX = 9_500_000  # ~10MB max Telegram upload (on garde marge)
@@ -1632,7 +1636,7 @@ async def _send_rule34_reward(bot, chat_id: int, p: dict, theme: str = None) -> 
         try:
             log_event("OUT", f"[MEDIA rule34/{pid}] {caption}")
             await bot.send_photo(chat_id=chat_id, photo=io.BytesIO(data), caption=caption)
-            recent = p.setdefault("recent_rule34_ids", [])
+            recent = [x for x in p.get("recent_rule34_ids", []) if x != pid]
             recent.append(pid)
             p["recent_rule34_ids"] = recent[-100:]
             print(f"[rule34] sent post {pid} ({len(data)//1024} KB)")

@@ -1300,7 +1300,7 @@ async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) ->
             bl.append(gid)
         p["redgifs_blacklist"] = bl[-500:]
 
-    TG_ANIM_MAX = 35_000_000  # ~35MB : pool plus large (Telegram autorise 50MB), safe sur VM 256MB
+    TG_ANIM_MAX = 40_000_000  # ~40MB (Telegram autorise 50MB). Pic RAM ~80MB le temps de l'upload, OK sur VM 256MB (rewards sérialisés par le lock)
     for attempt, g in enumerate(candidates[:5], 1):
         gid = str(g.get("id"))
         urls = g.get("urls", {}) or {}

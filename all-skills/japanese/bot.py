@@ -1686,26 +1686,45 @@ HIRAGANA_BONUS = {
 }
 
 
-def _reward_themes() -> list:
-    """Liste des thèmes proposés dans la QCM.
-    Issue de REWARD_THEMES en priorité, sinon union des tags des sources
-    configurées (RULE34_TAGS, REDGIFS_TAGS, EPORNER_QUERIES)."""
-    raw = os.getenv("REWARD_THEMES", "").strip()
-    if raw:
-        return [t.strip() for t in raw.replace(";", ",").split(",") if t.strip()]
-    pool = " , ".join([
-        os.getenv("RULE34_TAGS", ""),
-        os.getenv("REDGIFS_TAGS", ""),
-        os.getenv("EPORNER_QUERIES", ""),
-    ])
-    themes = []
-    seen = set()
-    for t in pool.replace(";", ",").split(","):
+# Chaque source a SON propre QCM (pas de mélange) :
+#   eporner → EPORNER_QUERIES (JAV : schoolgirl, hypno…)
+#   redgifs → REDGIFS_TAGS     (gif : feet, asian, blowjob…)
+#   rule34  → RULE34_TAGS      (images/dessins)
+_SOURCE_ENV = {"eporner": "EPORNER_QUERIES", "redgifs": "REDGIFS_TAGS", "rule34": "RULE34_TAGS"}
+
+def _themes_for_source(src: str) -> list:
+    """Thèmes du QCM pour UNE source donnée (jamais fusionnés entre sources)."""
+    raw = os.getenv(_SOURCE_ENV.get(src, ""), "")
+    out, seen = [], set()
+    for t in raw.replace(";", ",").split(","):
         t = t.strip()
         if t and t not in seen:
-            themes.append(t)
+            out.append(t)
             seen.add(t)
-    return themes
+    return out
+
+def _resolve_reward_source(reward: dict, p: dict) -> str:
+    """Source qui servira CE reward (lecture seule — n'altère pas l'état).
+    Respecte force_source, sinon : photo→rule34, gif→alternance redgifs↔eporner."""
+    if reward.get("force_source"):
+        return reward["force_source"]
+    if reward.get("tier") == "photo":
+        return "rule34"
+    last = p.get("last_gif_source")
+    if last == "redgifs":
+        return "eporner"
+    if last == "eporner":
+        return "redgifs"
+    return "redgifs" if random.random() < 0.5 else "eporner"
+
+def _reward_themes() -> list:
+    """Compat (texte /aide) : union de tous les thèmes, tous sources confondues."""
+    out, seen = [], set()
+    for src in ("eporner", "redgifs", "rule34"):
+        for t in _themes_for_source(src):
+            if t not in seen:
+                out.append(t); seen.add(t)
+    return out
 
 
 async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str = None, force_source: str = None) -> bool:
@@ -1747,20 +1766,21 @@ async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str 
     return False
 
 
-async def _show_reward_qcm(bot, chat_id: int, pending: list, default_themes: list):
+async def _show_reward_qcm(bot, chat_id: int, pending: list, p: dict):
     """QCM pour le PROCHAIN reward en queue. Un QCM par cadeau.
-    Si le reward a des themes custom (ex: bonus hiragana JAV), on les utilise."""
+    Les thèmes proposés sont CEUX DE LA SOURCE qui servira ce reward (eporner JAV
+    vs redgifs/rule34), jamais mélangés. Les themes custom (bonus) priment."""
     if not pending:
         return
     next_r = pending[0]
-    themes = next_r.get("themes") or default_themes
+    src = _resolve_reward_source(next_r, p)
+    themes = next_r.get("themes") or _themes_for_source(src)
     if not themes:
         return  # rien à proposer
 
-    tier_icon = "📷" if next_r["tier"] == "photo" else "🎬"
-    tier_label = "photo" if next_r["tier"] == "photo" else "GIF/vidéo"
+    SRC_LABEL = {"eporner": "🖼️ image + lien", "redgifs": "🎬 GIF/vidéo", "rule34": "🎨 image"}
     remaining = len(pending) - 1
-    header = f"🎁 Récompense {tier_icon} {tier_label}\nRaison : {next_r.get('reason','-')}"
+    header = f"🎁 Récompense {SRC_LABEL.get(src, src)}\nRaison : {next_r.get('reason','-')}"
     if remaining:
         header += f"\n(+ {remaining} autre(s) après celle-ci)"
     text = header + "\n\nChoisis ton thème :"
@@ -1809,8 +1829,9 @@ async def on_reward_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         r = pending.pop(0)
         p["pending_rewards"] = pending
 
-        # Themes pour CE reward (custom si défini, sinon défaut)
-        reward_themes = r.get("themes") or _reward_themes()
+        # Source de CE reward + thèmes de cette source uniquement (pas de mélange)
+        src = _resolve_reward_source(r, p)
+        reward_themes = r.get("themes") or _themes_for_source(src)
         chosen = (
             random.choice(reward_themes) if theme_choice == "RANDOM" and reward_themes
             else None if theme_choice == "RANDOM"
@@ -1824,11 +1845,12 @@ async def on_reward_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         except Exception:
             pass
 
+        # Envoi STRICTEMENT sur la source du QCM (force_source) → aucun mélange
         ok = await _send_tiered_reward(
             context.bot, chat_id, p,
             r["tier"],
             theme=chosen,
-            force_source=r.get("force_source"),
+            force_source=src,
         )
         if ok and not r.get("force", False):
             p["rewards_today"] = p.get("rewards_today", 0) + 1
@@ -1880,12 +1902,14 @@ async def queue_rewards(bot, chat_id: int, triggers: list, force: bool = False) 
                 continue
             p.setdefault("pending_rewards", []).append(entry)
 
-        themes = _reward_themes()
         pending = p["pending_rewards"]
 
-        if themes:
+        # QCM si la source du prochain reward a des thèmes (ou thèmes custom du bonus)
+        next_src = _resolve_reward_source(pending[0], p) if pending else None
+        has_qcm = bool(pending and (pending[0].get("themes") or _themes_for_source(next_src)))
+        if has_qcm:
             save_progress(p)
-            await _show_reward_qcm(bot, chat_id, pending, themes)
+            await _show_reward_qcm(bot, chat_id, pending, p)
             return len(triggers)
 
         # Pas de thèmes globaux : on traite chaque reward. Si reward a ses

@@ -22,9 +22,11 @@ from telegram.error import Conflict, NetworkError
 import html as _html
 from telegram.ext import (
     Application,
+    ApplicationHandlerStop,
     CallbackQueryHandler,
     CommandHandler,
     MessageHandler,
+    TypeHandler,
     filters,
     ContextTypes,
 )
@@ -954,6 +956,40 @@ def _with_progress_lock(fn):
             return await fn(*args, **kwargs)
     return _wrapped
 
+
+# ── Code d'accès (verrou bot) ──────────────────────────────────────────────────
+# BOT_PASSCODE vide => désactivé (bot normal). Sinon : tant que verrouillé, le bot
+# bloque TOUT ; taper le code déverrouille pour BOT_PASSCODE_TTL_H heures.
+# Re-verrouillage auto au redémarrage. NB : ne cache PAS l'historique Telegram déjà reçu.
+PASSCODE       = os.getenv("BOT_PASSCODE", "").strip()
+PASSCODE_TTL_H = float(os.getenv("BOT_PASSCODE_TTL_H", "6"))
+_UNLOCK_UNTIL  = [0.0]
+
+async def _passcode_gate_handler(update, context):
+    """Handler prioritaire (group=-1) : bloque tout tant que le code n'est pas saisi."""
+    if not PASSCODE:
+        return
+    import time as _t
+    now = _t.time()
+    if _UNLOCK_UNTIL[0] > now:
+        return  # déverrouillé : laisse les autres handlers tourner
+    msg  = update.effective_message
+    text = (getattr(msg, "text", "") or "").strip() if msg else ""
+    if text == PASSCODE:
+        _UNLOCK_UNTIL[0] = now + PASSCODE_TTL_H * 3600
+        if msg:
+            try:
+                await msg.reply_text(f"🔓 Déverrouillé pour {int(PASSCODE_TTL_H)}h.")
+            except Exception:
+                pass
+        raise ApplicationHandlerStop
+    if msg:
+        try:
+            await msg.reply_text("🔒 Bot verrouillé. Tape le code d'accès pour continuer.")
+        except Exception:
+            pass
+    raise ApplicationHandlerStop
+
 # Cache pour le token OAuth Reddit
 _reddit_token_cache = {"token": None, "expires_at": 0.0}
 
@@ -1249,9 +1285,14 @@ async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) ->
         g for g in gifs
         if g.get("id") and str(g.get("id")) not in seen and str(g.get("id")) not in blacklist
     ]
-    if not candidates:
-        candidates = [g for g in gifs if str(g.get("id")) not in blacklist] or gifs
-    random.shuffle(candidates)
+    if candidates:
+        random.shuffle(candidates)
+    else:
+        # Pool entièrement déjà vu → recycle le PLUS ANCIEN d'abord (jamais 2x le récent).
+        # recent_redgifs_ids est chronologique (vieux→récent) : index bas = vu il y a longtemps.
+        _order = {gid: i for i, gid in enumerate(p.get("recent_redgifs_ids", []))}
+        candidates = [g for g in gifs if str(g.get("id")) not in blacklist] or list(gifs)
+        candidates.sort(key=lambda g: _order.get(str(g.get("id")), -1))
 
     def _blacklist(gid: str):
         bl = p.setdefault("redgifs_blacklist", [])
@@ -1297,7 +1338,7 @@ async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) ->
             buf.name = f"redgifs_{gid}.mp4"
             log_event("OUT", f"[MEDIA redgifs/{gid}] {caption}")
             await bot.send_animation(chat_id=chat_id, animation=buf, caption=caption)
-            recent = p.setdefault("recent_redgifs_ids", [])
+            recent = [x for x in p.get("recent_redgifs_ids", []) if x != gid]
             recent.append(gid)
             p["recent_redgifs_ids"] = recent[-100:]
             print(f"[redgifs] sent gif {gid} ({len(data)//1024} KB)")
@@ -1385,6 +1426,9 @@ async def _send_eporner_reward(bot, chat_id: int, p: dict, theme: str = None) ->
         if not queries:
             return False
         query = random.choice(queries)
+    # eporner = JAV uniquement (règle user) : tout thème non-JAV est forcé en JAV.
+    if "jav" not in query.lower():
+        query = f"jav {query}"
     print(f"[eporner] query choisi: '{query}'")
     videos = await _eporner_fetch_top(query, limit=50)
     print(f"[eporner] fetched {len(videos)} vidéos")
@@ -1397,10 +1441,13 @@ async def _send_eporner_reward(bot, chat_id: int, p: dict, theme: str = None) ->
         v for v in videos
         if v.get("id") and str(v.get("id")) not in seen and str(v.get("id")) not in blacklist
     ]
-    if not candidates:
-        candidates = [v for v in videos if str(v.get("id")) not in blacklist] or videos
-
-    random.shuffle(candidates)
+    if candidates:
+        random.shuffle(candidates)
+    else:
+        # Pool déjà vu → recycle le PLUS ANCIEN d'abord (jamais 2x le récent).
+        _order = {vid: i for i, vid in enumerate(p.get("recent_eporner_ids", []))}
+        candidates = [v for v in videos if str(v.get("id")) not in blacklist] or list(videos)
+        candidates.sort(key=lambda v: _order.get(str(v.get("id")), -1))
 
     def _blacklist(vid_id: str):
         bl = p.setdefault("eporner_blacklist", [])
@@ -1453,7 +1500,7 @@ async def _send_eporner_reward(bot, chat_id: int, p: dict, theme: str = None) ->
         try:
             log_event("OUT", f"[MEDIA eporner/{vid}] {caption}")
             await bot.send_photo(chat_id=chat_id, photo=io.BytesIO(data), caption=caption)
-            recent = p.setdefault("recent_eporner_ids", [])
+            recent = [x for x in p.get("recent_eporner_ids", []) if x != vid]
             recent.append(vid)
             p["recent_eporner_ids"] = recent[-100:]
             print(f"[eporner] sent vid {vid} ({len(data)//1024} KB)")
@@ -3236,6 +3283,7 @@ def main():
 
     app = Application.builder().token(TELEGRAM_TOKEN).build()
 
+    app.add_handler(TypeHandler(Update, _passcode_gate_handler), group=-1)  # code d'accès (BOT_PASSCODE)
     app.add_handler(CommandHandler("start",    cmd_start))
     app.add_handler(CommandHandler("japonais", cmd_japonais))
     app.add_handler(CommandHandler("quiz",     cmd_quiz))

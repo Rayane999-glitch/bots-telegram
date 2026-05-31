@@ -1426,9 +1426,6 @@ async def _send_eporner_reward(bot, chat_id: int, p: dict, theme: str = None) ->
         if not queries:
             return False
         query = random.choice(queries)
-    # eporner = JAV uniquement (règle user) : tout thème non-JAV est forcé en JAV.
-    if "jav" not in query.lower():
-        query = f"jav {query}"
     print(f"[eporner] query choisi: '{query}'")
     videos = await _eporner_fetch_top(query, limit=50)
     print(f"[eporner] fetched {len(videos)} vidéos")
@@ -1667,33 +1664,12 @@ async def _send_pool_reward(bot, chat_id: int, p: dict) -> bool:
         print(f"Pool reward send error: {e}")
         return False
 
-PHOTO_SOURCES = ("rule34", "eporner")   # ORDRE FIXE : rule34 prioritaire, eporner fallback
+# Sources par FORMAT (règle Rayane) :
+#   image + lien    → eporner
+#   gif/mini-vidéo  → redgifs
+#   image (dessins) → rule34
+PHOTO_SOURCES = ("rule34", "eporner")   # tier "photo" : rule34 (image) prioritaire, eporner fallback
 GIF_SOURCES   = ("redgifs",)             # animés (MP4 lus en GIF par Telegram)
-
-# ── Routage des récompenses par THÈME (règle Rayane) ───────────────────────────
-# JAV (uniforme, schoolgirl, hypno, humiliation…) → eporner (image + lien)
-# Réel classique (feet, blowjob, rough…)          → redgifs (gif / mini-vidéo)
-# Dessins (one piece, mulan, jasmine…)            → rule34  (image)
-# Surchargeable via env JAV_THEMES / DRAWING_THEMES (listes séparées par virgules).
-_JAV_DEFAULT     = {"jav", "schoolgirl", "school girl", "uniform", "uniforme",
-                    "hypno", "humiliation"}
-_DRAWING_DEFAULT = {"one piece", "mulan", "jasmine", "hentai", "rule34",
-                    "cartoon", "anime"}
-
-def _theme_set(env_name: str, default: set) -> set:
-    raw = os.getenv(env_name, "").strip()
-    if not raw:
-        return default
-    return {t.strip().lower().replace("_", " ") for t in raw.replace(";", ",").split(",") if t.strip()}
-
-def _route_source(theme: str) -> str:
-    """Renvoie la source à utiliser pour un thème donné."""
-    t = (theme or "").lower().strip().replace("_", " ")
-    if "jav" in t or t in _theme_set("JAV_THEMES", _JAV_DEFAULT):
-        return "eporner"
-    if t in _theme_set("DRAWING_THEMES", _DRAWING_DEFAULT):
-        return "rule34"
-    return "redgifs"
 
 # Bonus déclenché quand l'utilisateur répond en hiragana → QCM custom avec
 # thèmes JAV ciblés, forcé sur eporner (vraies vidéos).
@@ -1738,14 +1714,17 @@ async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str 
     Sinon ordre selon le tier — alternance redgifs/eporner pour le tier 'gif'."""
     if force_source:
         sources = [force_source]
-    elif theme:
-        # Routage STRICT par thème (pas de fallback cross-catégorie : on ne sert
-        # JAMAIS du redgifs pour un thème JAV, ni de l'eporner pour un thème gif).
-        sources = [_route_source(theme)]
     elif tier == "photo":
-        sources = list(PHOTO_SOURCES)  # rule34 → eporner fallback
+        sources = list(PHOTO_SOURCES)  # rule34 (image) → eporner fallback
     elif tier == "gif":
-        sources = list(GIF_SOURCES)
+        # ALTERNANCE 1 gif (redgifs) ↔ 1 image+lien (eporner), via last_gif_source
+        last = p.get("last_gif_source")
+        if last == "redgifs":
+            sources = ["eporner", "redgifs"]   # au tour précédent c'était redgifs → eporner maintenant
+        elif last == "eporner":
+            sources = ["redgifs", "eporner"]   # au tour précédent c'était eporner → redgifs maintenant
+        else:
+            sources = ["redgifs", "eporner"] if random.random() < 0.5 else ["eporner", "redgifs"]
     else:
         sources = list(GIF_SOURCES)
     for src in sources:

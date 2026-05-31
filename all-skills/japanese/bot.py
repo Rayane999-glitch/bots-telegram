@@ -37,7 +37,7 @@ TELEGRAM_TOKEN   = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
 GROQ_API_KEY     = os.getenv("GROQ_API_KEY")
 
-groq_client = Groq(api_key=GROQ_API_KEY)
+groq_client = Groq(api_key=GROQ_API_KEY, timeout=30.0, max_retries=2)
 
 DIR          = os.path.dirname(__file__)
 # Use Railway volume if mounted, otherwise script dir (local dev)
@@ -942,6 +942,17 @@ def _near_miss_note(q: dict, raw_answer: str) -> str:
 _REDDIT_UA = "Sensei-Bot/1.0 (Telegram learning bot)"
 _IMG_EXTS  = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 _REWARD_LOCK = asyncio.Lock()  # sérialise les rewards pour éviter race conditions
+_PROGRESS_LOCK = asyncio.Lock()  # sérialise progress.json : évite que job planifié + message user s'écrasent
+
+
+def _with_progress_lock(fn):
+    """Sérialise un handler/job qui fait load→modif→save sur progress.json.
+    Empêche un job planifié (8h/14h/20h) d'écraser une mise à jour user en cours
+    (streak/SRS perdus). Marche pour handler(update, context) ET job(bot)."""
+    async def _wrapped(*args, **kwargs):
+        async with _PROGRESS_LOCK:
+            return await fn(*args, **kwargs)
+    return _wrapped
 
 # Cache pour le token OAuth Reddit
 _reddit_token_cache = {"token": None, "expires_at": 0.0}
@@ -3244,7 +3255,7 @@ def main():
     app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, handle_voice))
     app.add_handler(MessageHandler(filters.Document.ALL, handle_document))
     app.add_handler(CallbackQueryHandler(on_reward_callback, pattern=r"^rw\|"))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, _with_progress_lock(handle_message)))
 
     _conflict_count = [0]
     async def error_handler(update, context):
@@ -3266,10 +3277,10 @@ def main():
     lesson_hour = p.get("lesson_hour", 8)
 
     scheduler = AsyncIOScheduler(timezone=TZ)
-    scheduler.add_job(push_morning_lesson, "cron", hour=lesson_hour, minute=0, args=[app.bot])
-    scheduler.add_job(push_midday_quiz,    "cron", hour=14,          minute=0, args=[app.bot])
-    scheduler.add_job(push_saturday_boss,  "cron", day_of_week="sat", hour=20, minute=0, args=[app.bot])
-    scheduler.add_job(push_sunday_recap,   "cron", hour=20,          minute=0, args=[app.bot])
+    scheduler.add_job(_with_progress_lock(push_morning_lesson), "cron", hour=lesson_hour, minute=0, args=[app.bot])
+    scheduler.add_job(_with_progress_lock(push_midday_quiz),    "cron", hour=14,          minute=0, args=[app.bot])
+    scheduler.add_job(_with_progress_lock(push_saturday_boss),  "cron", day_of_week="sat", hour=20, minute=0, args=[app.bot])
+    scheduler.add_job(_with_progress_lock(push_sunday_recap),   "cron", hour=20,          minute=0, args=[app.bot])
 
     async def on_startup(application):
         scheduler.start()

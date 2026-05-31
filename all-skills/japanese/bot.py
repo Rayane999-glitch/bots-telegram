@@ -1874,8 +1874,7 @@ async def on_reward_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
         # S'il reste des rewards en queue → afficher la prochaine QCM
         if pending:
-            default_themes = _reward_themes()
-            await _show_reward_qcm(context.bot, chat_id, pending, default_themes)
+            await _show_reward_qcm(context.bot, chat_id, pending, p)
 
 
 async def queue_rewards(bot, chat_id: int, triggers: list, force: bool = False) -> int:

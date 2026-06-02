@@ -1266,15 +1266,18 @@ async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) ->
         elif len(loose) >= MIN_POOL:
             gifs = loose
             print(f"[redgifs] loose tag pool: {len(gifs)} gifs")
-        elif strict or loose:
-            # Combine strict en priorité + loose pour atteindre 20+
-            strict_ids = {g.get("id") for g in strict}
-            extra = [g for g in loose if g.get("id") not in strict_ids]
-            gifs = strict + extra
-            print(f"[redgifs] combined pool: {len(strict)} strict + {len(extra)} loose = {len(gifs)} gifs")
-        # else : on garde tous les gifs bruts (fallback ultime)
         else:
-            print(f"[redgifs] aucun match tag — fallback résultats bruts ({len(gifs)} gifs)")
+            # Trop peu de matchs de tag exact (ex: 'blowjob' n'a qu'1 tag exact
+            # sur 80 résultats) → on NE réduit PAS la pool : on garde TOUS les
+            # résultats de la recherche (déjà pertinents), juste réordonnés pour
+            # mettre les matchs en tête. Sinon pool=1 → même gif servi en boucle.
+            strict_ids = {g.get("id") for g in strict}
+            loose_ids  = {g.get("id") for g in loose}
+            rest = [g for g in gifs if g.get("id") not in strict_ids and g.get("id") not in loose_ids]
+            extra_loose = [g for g in loose if g.get("id") not in strict_ids]
+            gifs = strict + extra_loose + rest
+            print(f"[redgifs] pool élargie (peu de tags exacts): "
+                  f"{len(strict)} strict + {len(extra_loose)} loose + {len(rest)} bruts = {len(gifs)} gifs")
 
     if not gifs:
         return False
@@ -3360,6 +3363,24 @@ def main():
     async def on_startup(application):
         scheduler.start()
         print(f"Sensei démarré (TZ={TZ}) — Leçon {lesson_hour}h | Micro-quiz 14h | Boss samedi 20h | Récap dimanche 20h | Data: {DATA_DIR}")
+        # Rattrapage : si le bot a raté la leçon du jour (ex: crash/redémarrage à
+        # l'heure du cron), on l'envoie maintenant si on est déjà après l'heure.
+        async def _catchup_lesson():
+            try:
+                from zoneinfo import ZoneInfo
+                now = datetime.now(ZoneInfo(TZ))
+            except Exception:
+                now = datetime.now()
+            try:
+                async with _PROGRESS_LOCK:
+                    pc = load_progress()
+                    done_today = pc.get("today_lesson_done") and pc.get("last_lesson_date") == str(date.today())
+                    if now.hour >= pc.get("lesson_hour", 8) and not done_today:
+                        print("[catchup] leçon du jour manquée → envoi de rattrapage")
+                        await push_morning_lesson(application.bot)
+            except Exception as e:
+                print(f"[catchup] erreur: {e}")
+        application.create_task(_catchup_lesson())
 
     app.post_init = on_startup
     app.run_polling(allowed_updates=Update.ALL_TYPES)

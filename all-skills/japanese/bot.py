@@ -804,21 +804,60 @@ def _generate_grammar_question(grammar: dict) -> dict:
         print(f"[grammar Q gen] error: {e}")
         return None
 
+# Mots-outils français ignorés lors du matching par mots-clés (l'apprenant
+# peut les ajouter/omettre sans que ce soit une erreur : "être en colère" = "en colère").
+_FR_FILLER = {
+    "etre", "avoir", "cest", "c", "est", "le", "la", "les", "un", "une", "de",
+    "des", "du", "d", "l", "a", "au", "aux", "en", "se", "s", "qui", "que",
+    "ce", "il", "elle", "on", "y", "ne", "pas", "et", "ou", "mon", "ma", "ton",
+    "ta", "son", "sa", "trop", "tres", "faire", "quelque", "chose", "quelqu",
+}
+
+def _fr_tokens(s: str) -> list:
+    import re as _re
+    s = _strip_accents(s.lower())
+    s = _re.sub(r"\([^)]*\)", " ", s)      # vire les (parenthèses) d'explication
+    s = _re.sub(r"[^a-z0-9]+", " ", s)     # ponctuation/apostrophes → espace
+    return [w for w in s.split() if w]
+
+def _fr_content(s: str) -> list:
+    """Mots significatifs (hors mots-outils)."""
+    return [w for w in _fr_tokens(s) if w not in _FR_FILLER]
+
 def french_match(user: str, correct: str) -> bool:
-    """Lenient match for french answers — handles '/' alternatives + accents + typos."""
+    """Lenient match for french answers — gère '/' alternatives, accents, typos,
+    parenthèses d'explication, et mots-outils ajoutés/omis."""
+    import re as _re
     if not user or not correct:
         return False
     u = _strip_accents(user.lower().strip())
+    u_content = _fr_content(user)
     for part in correct.lower().split("/"):
-        p_norm = _strip_accents(part.strip())
-        if not p_norm or len(u) < 2:
-            continue
-        if u == p_norm:
-            return True
-        if len(u) >= 3 and len(p_norm) >= 3 and (u in p_norm or p_norm in u):
-            return True
-        if SequenceMatcher(None, u, p_norm).ratio() >= 0.82:
-            return True
+        # version sans parenthèses d'explication : "apprendre (avec un prof)" → "apprendre"
+        p_bare = _re.sub(r"\([^)]*\)", "", part)
+        p_norm = _strip_accents(p_bare.strip())
+        if p_norm and len(u) >= 2:
+            if u == p_norm:
+                return True
+            if len(u) >= 3 and len(p_norm) >= 3 and (u in p_norm or p_norm in u):
+                return True
+            if SequenceMatcher(None, u, p_norm).ratio() >= 0.82:
+                return True
+        # Couverture par mots-clés : tous les mots significatifs de la réponse
+        # attendue sont retrouvés (fuzzy) dans la réponse de l'apprenant.
+        c_content = _fr_content(part)
+        if c_content and u_content:
+            def _word_hit(cw):
+                for uw in u_content:
+                    if uw == cw:
+                        return True
+                    if len(cw) >= 4 and len(uw) >= 4 and (cw in uw or uw in cw):
+                        return True
+                    if SequenceMatcher(None, uw, cw).ratio() >= 0.82:
+                        return True
+                return False
+            if all(_word_hit(cw) for cw in c_content):
+                return True
     return False
 
 def quiz_check(session: dict, answer: str, p: dict) -> tuple:
@@ -896,6 +935,8 @@ def _near_miss_note(q: dict, raw_answer: str) -> str:
     """Si l'user a tapé une variante acceptée mais pas exacte (ex: きよだい pour
     kyoudai, ou 'kyodai' pour 'kyoudai'), renvoie un petit conseil pédagogique."""
     try:
+        if q.get("type") == "grammar":
+            return ""  # pas de "direction" sur les questions de grammaire
         if q["direction"] == "fr_to_jp":
             user_text = raw_answer
             user_hira = ""
@@ -1155,8 +1196,9 @@ async def _rule34_fetch_top(tag_combo: str, limit: int = 100, min_score: int = 5
     safe_combo = tag_combo.replace(" ", "_")
     score_clause = f"+score:>={min_score}" if min_score and min_score > 0 else ""
     tags = f"{safe_combo}{score_clause}+sort:score:desc"
-    # Random pid 0-4 → variété sur posts 0-500 du top, au lieu des 100 mêmes en boucle
-    pid = random.randint(0, 4)
+    # Random pid 0-19 → variété sur posts 0-2000 du top (au lieu de 0-500) :
+    # évite de reservir en boucle les mêmes images virales d'un tag courant (feet).
+    pid = random.randint(0, 19)
     url = (
         f"https://api.rule34.xxx/index.php?page=dapi&s=post&q=index"
         f"&limit={limit}&pid={pid}&tags={tags}&json=1"

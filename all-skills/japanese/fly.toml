@@ -14,4 +14,4 @@ primary_region = "cdg"
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "256mb"
+  memory = "512mb"  # 256mb causait des OOM à la génération de leçon (pykakasi + IA). 512mb reste gratuit (<5$/mois)

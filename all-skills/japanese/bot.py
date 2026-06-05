@@ -6,6 +6,7 @@ Leçons quotidiennes, quiz, répétition espacée, système de rang.
 
 import os
 import io
+import re
 import json
 import asyncio
 import random
@@ -728,22 +729,31 @@ def _japanese_to_romaji(text: str) -> str:
             return text
 
 
+# Run de kanji + hiragana adjacents (les okurigana donnent à pykakasi le contexte
+# pour la bonne lecture : 来ました → きました et pas らいました).
+_KANJI_RUN_RE = re.compile(r"[ぁ-ゖ]*(?:[一-鿿]+[ぁ-ゖ]*)+")
+
 def _strip_kanji_to_hira(text: str) -> str:
     """Remplace les kanji par leur lecture hiragana (via pykakasi).
-    Préserve les caractères non-kanji (kana, latin, ponctuation, etc.)."""
+    Préserve les caractères non-kanji (kana, latin, ponctuation, etc.).
+    IMPORTANT : on ne passe à pykakasi QUE les runs kanji/hiragana, jamais le
+    texte entier — convert() sur du texte mixte renvoie des chunks 'orig' qui
+    se chevauchent et dupliquent des bouts de lignes (leçon du 2026-06-05)."""
     if not text or not any(0x4E00 <= ord(c) <= 0x9FFF for c in text):
         return text
     try:
         import pykakasi
         kks = pykakasi.kakasi()
-        out = []
-        for chunk in kks.convert(text):
-            orig = chunk.get("orig", "")
-            if any(0x4E00 <= ord(c) <= 0x9FFF for c in orig):
-                out.append(chunk.get("hira") or orig)
-            else:
-                out.append(orig)
-        return "".join(out)
+
+        def _conv(m):
+            run = m.group(0)
+            try:
+                hira = "".join(c.get("hira") or c.get("orig", "") for c in kks.convert(run))
+                return hira or run
+            except Exception:
+                return run
+
+        return _KANJI_RUN_RE.sub(_conv, text)
     except Exception:
         return text
 

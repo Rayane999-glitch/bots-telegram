@@ -386,11 +386,22 @@ def generate_lesson(words: list, p: dict, quiz_summary: str = None, grammar: dic
 
     grammar_section = ""
     if grammar:
+        ex = grammar.get("ex")
+        if ex:
+            example_instr = (
+                f"Exemple de référence (RÉUTILISE-LE tel quel, ne l'invente pas) : {ex}\n"
+                f"→ Présente ce point en 2-3 lignes max, puis recopie l'exemple en "
+                f"romaji + hiragana + traduction française. Niveau débutant N5, pédagogique."
+            )
+        else:
+            example_instr = (
+                "→ Donne UN exemple concret simple (1-2 phrases romaji + hiragana + traduction "
+                "française) qui illustre ce point. Niveau débutant N5, pédagogique."
+            )
         grammar_section = (
-            f"\n\n---\n📚 *POINT DE GRAMMAIRE DU JOUR* : *{grammar['name']}*\n"
+            f"\n\n---\n📚 *POINT DE GRAMMAIRE* : *{grammar['name']}*\n"
             f"Définition : {grammar['desc']}\n"
-            f"→ Donne UN exemple concret simple (1-2 phrases romaji + hiragana + traduction française) "
-            f"qui illustre ce point. Sois pédagogique, niveau débutant N5."
+            f"{example_instr}"
         )
 
     prompt = f"""Génère une leçon de japonais pour ces mots : {words_str}
@@ -759,41 +770,196 @@ def _strip_kanji_to_hira(text: str) -> str:
 
 # ── Grammaire ────────────────────────────────────────────────────────────────────
 
+# Chaque point porte :
+#   desc : explication courte (injectée dans la leçon)
+#   ex   : UN exemple correct, complet (la leçon doit le RÉUTILISER, pas en inventer)
+#   q    : banque de questions curées {question, réponse romaji courte non-ambigüe}.
+#          Vérifiées à la main → la Q et sa réponse ne se contredisent jamais
+#          (contrairement à la génération libre Groq d'avant).
 GRAMMAR_POINTS = [
-    {"name": "Particule は (wa)",      "desc": "Marqueur de thème : 'quant à...'. Watashi wa gakusei desu = je suis étudiant."},
-    {"name": "Particule を (wo/o)",    "desc": "Marqueur d'objet direct : l'action porte sur ce mot. Ringo wo taberu = manger une pomme."},
-    {"name": "Particule に (ni)",      "desc": "Direction, destination, lieu d'existence. Gakkou ni iku = aller à l'école."},
-    {"name": "Particule で (de)",      "desc": "Lieu de l'action ou moyen. Densha de iku = aller en train."},
-    {"name": "Particule から (kara)",  "desc": "Origine, point de départ. Nihon kara kimashita = je viens du Japon."},
-    {"name": "Particule まで (made)",  "desc": "Limite, jusqu'à. Kuukou made = jusqu'à l'aéroport."},
-    {"name": "Particule と (to)",      "desc": "ET (énumération exhaustive) ou AVEC. Tomodachi to iku = aller avec un ami."},
-    {"name": "Particule や (ya)",      "desc": "ET (énumération non-exhaustive). Ringo ya banana = des pommes, bananes, etc."},
-    {"name": "Forme polie -masu",      "desc": "Verbe en politesse standard. Taberu → tabemasu (manger)."},
-    {"name": "Forme négative -masen",  "desc": "Négation polie. Tabemasu → tabemasen (ne mange pas)."},
-    {"name": "Passé poli -mashita",    "desc": "Action terminée polie. Tabemasu → tabemashita (a mangé)."},
-    {"name": "Forme te (て-form)",     "desc": "Liaison, demande douce. Taberu → tabete. 'Mite kudasai' = regardez s.v.p."},
-    {"name": "Adjectifs en -i",        "desc": "Conjugaison directe. Atsui (chaud) → atsukunai (pas chaud), atsukatta (était chaud)."},
-    {"name": "Adjectifs en -na",       "desc": "Ajoute 'na' devant un nom. Kirei na hana = une jolie fleur."},
-    {"name": "Particule interrogative か (ka)", "desc": "À la fin d'une phrase = question. Genki desu ka? = ça va ?"},
-    {"name": "Démonstratifs ko/so/a/do", "desc": "Kore (ceci, près de moi), sore (ça, près de toi), are (ça là-bas), dore (lequel)."},
-    {"name": "Copule desu",            "desc": "= être (poli). Watashi wa furansu-jin desu = je suis français."},
-    {"name": "Existence aru / iru",    "desc": "Aru pour objets/abstrait, iru pour êtres vivants. Neko ga iru = il y a un chat."},
-    {"name": "Counters généraux",      "desc": "Hitotsu, futatsu, mittsu... pour compter sans classifier."},
-    {"name": "tai (envie de)",         "desc": "Verbe + -tai = vouloir faire. Tabetai = je veux manger."},
+    {"name": "Particule は (wa)",
+     "desc": "Marqueur de THÈME : « quant à… ». Pose le sujet dont on parle.",
+     "ex": "Watashi wa gakusei desu. = Je suis étudiant. (litt. « quant à moi, étudiant »)",
+     "q": [
+         {"q": "Pour marquer le thème « moi » dans « Watashi ___ gakusei desu », quelle particule ?", "a": "wa"},
+         {"q": "La particule de thème は se prononce comment en romaji ?", "a": "wa"},
+     ]},
+    {"name": "Particule を (wo/o)",
+     "desc": "Marqueur d'OBJET direct : l'action porte sur ce mot.",
+     "ex": "Ringo o tabemasu. = Je mange une pomme.",
+     "q": [
+         {"q": "« Je mange une pomme » : Ringo ___ tabemasu. Quelle particule d'objet ?", "a": "o"},
+         {"q": "Quelle particule marque l'objet direct (le mot que l'action subit) ?", "a": "o"},
+     ]},
+    {"name": "Particule に (ni)",
+     "desc": "Destination, but, moment précis, ET lieu d'EXISTENCE (avec aru/iru).",
+     "ex": "Gakkou ni ikimasu. = Je vais à l'école.",
+     "q": [
+         {"q": "« Je vais À l'école » : Gakkou ___ ikimasu. Particule de destination ?", "a": "ni"},
+         {"q": "Pour situer où une chose EXISTE (Heya ni neko ga imasu), quelle particule de lieu ?", "a": "ni"},
+     ]},
+    {"name": "Particule で (de)",
+     "desc": "LIEU où se déroule l'action, ou MOYEN/instrument.",
+     "ex": "Densha de ikimasu. = J'y vais en train.",
+     "q": [
+         {"q": "« J'y vais EN train » (moyen) : Densha ___ ikimasu. Quelle particule ?", "a": "de"},
+         {"q": "Pour le LIEU de l'action (Resutoran ___ tabemasu = manger au resto), quelle particule ?", "a": "de"},
+     ]},
+    {"name": "Particule から (kara)",
+     "desc": "ORIGINE, point de départ (lieu ou temps) : « à partir de / depuis ».",
+     "ex": "Nihon kara kimashita. = Je viens du Japon.",
+     "q": [
+         {"q": "« Je viens DU Japon » : Nihon ___ kimashita. Particule d'origine ?", "a": "kara"},
+         {"q": "« À partir de 9h » : kuji ___. Quelle particule ?", "a": "kara"},
+     ]},
+    {"name": "Particule まで (made)",
+     "desc": "LIMITE : « jusqu'à » (lieu ou temps).",
+     "ex": "Kuukou made ikimasu. = Je vais jusqu'à l'aéroport.",
+     "q": [
+         {"q": "« JUSQU'À l'aéroport » : Kuukou ___ ikimasu. Quelle particule de limite ?", "a": "made"},
+         {"q": "« Jusqu'à 5h » : goji ___. Quelle particule ?", "a": "made"},
+     ]},
+    {"name": "Particule と (to)",
+     "desc": "ET (liste exhaustive : A et B, complet) ou AVEC (accompagnement).",
+     "ex": "Tomodachi to ikimasu. = J'y vais avec un ami.",
+     "q": [
+         {"q": "« AVEC un ami » : Tomodachi ___ ikimasu. Quelle particule ?", "a": "to"},
+         {"q": "« Du pain ET du café » (liste complète) : pan ___ koohii. Quelle particule ?", "a": "to"},
+     ]},
+    {"name": "Particule や (ya)",
+     "desc": "ET non-exhaustif : « …, … entre autres » (liste d'exemples, non complète).",
+     "ex": "Ringo ya banana o kaimasu. = J'achète des pommes, des bananes (entre autres).",
+     "q": [
+         {"q": "Pour énumérer SANS être exhaustif (pommes, bananes… entre autres) : Ringo ___ banana. Quelle particule ?", "a": "ya"},
+     ]},
+    {"name": "Forme polie -masu",
+     "desc": "Politesse standard du verbe (présent/futur).",
+     "ex": "taberu → tabemasu (je mange) ; nomu → nomimasu (je bois).",
+     "q": [
+         {"q": "Mets « taberu » (manger) à la forme polie -masu.", "a": "tabemasu"},
+         {"q": "Mets « nomu » (boire) à la forme polie -masu.", "a": "nomimasu"},
+     ]},
+    {"name": "Forme négative -masen",
+     "desc": "Négation polie (présent/futur).",
+     "ex": "tabemasu → tabemasen (je ne mange pas).",
+     "q": [
+         {"q": "« Je ne mange pas » (négatif poli de tabemasu) ?", "a": "tabemasen"},
+         {"q": "Forme négative polie de « nomimasu » (boire) ?", "a": "nomimasen"},
+     ]},
+    {"name": "Passé poli -mashita",
+     "desc": "Action terminée, polie.",
+     "ex": "tabemasu → tabemashita (j'ai mangé).",
+     "q": [
+         {"q": "« J'ai mangé » (passé poli de tabemasu) ?", "a": "tabemashita"},
+         {"q": "Passé poli de « ikimasu » (aller) ?", "a": "ikimashita"},
+     ]},
+    {"name": "Forme te (て-form)",
+     "desc": "Relie des actions, sert aux demandes douces (-te kudasai) et au progressif.",
+     "ex": "miru → mite ; « Mite kudasai » = Regardez s'il vous plaît.",
+     "q": [
+         {"q": "Forme TE de « taberu » (manger) ?", "a": "tabete"},
+         {"q": "« Regardez s'il vous plaît » : ___ kudasai (verbe miru à la forme te).", "a": "mite"},
+     ]},
+    {"name": "Adjectifs en -i",
+     "desc": "Se conjuguent seuls (sans desu) : négatif -kunai, passé -katta.",
+     "ex": "atsui (chaud) → atsukunai (pas chaud) → atsukatta (il faisait chaud).",
+     "q": [
+         {"q": "Négatif de l'adjectif « atsui » (chaud) ?", "a": "atsukunai"},
+         {"q": "« samui » (froid) au passé (« il faisait froid ») ?", "a": "samukatta"},
+     ]},
+    {"name": "Adjectifs en -na",
+     "desc": "Ont besoin de « na » pour qualifier un nom.",
+     "ex": "kirei na hana = une jolie fleur ; shizuka na machi = une ville calme.",
+     "q": [
+         {"q": "« une jolie fleur » : kirei ___ hana. Quelle syllabe s'ajoute devant le nom ?", "a": "na"},
+         {"q": "Relier un adjectif en -na à un nom (shizuka ___ machi = ville calme) : quelle syllabe ?", "a": "na"},
+     ]},
+    {"name": "Particule interrogative か (ka)",
+     "desc": "Placée en fin de phrase, transforme l'affirmation en question.",
+     "ex": "Genki desu ka? = Ça va ?",
+     "q": [
+         {"q": "Pour transformer « Genki desu » en QUESTION, quelle particule à la fin ?", "a": "ka"},
+         {"q": "« Vous êtes étudiant ? » : Gakusei desu ___ ?", "a": "ka"},
+     ]},
+    {"name": "Démonstratifs ko/so/a/do",
+     "desc": ("KO = près de MOI, SO = près de TOI, A = loin des deux, DO = question. "
+              "Pronom (la chose) : kore/sore/are/dore. + nom : kono/sono/ano/dono + nom. "
+              "Lieu : koko/soko/asoko/doko."),
+     "ex": "Kore wa hon desu. = Ceci (près de moi) est un livre. | Kono hon = ce livre-ci. | Doko desu ka? = C'est où ?",
+     "q": [
+         {"q": "Tu montres un objet PRÈS DE TOI : « ___ wa nan desu ka ? » (qu'est-ce que c'est ?). Quel PRONOM démonstratif ?", "a": "kore"},
+         {"q": "« CE livre-ci » (proche de toi), démonstratif + nom : « ___ hon ». Quel mot ?", "a": "kono"},
+         {"q": "« Lequel ? » (parmi plusieurs) se dit ___ ?", "a": "dore"},
+         {"q": "« Où ? / C'est où ? » : ___ desu ka ?", "a": "doko"},
+     ]},
+    {"name": "Copule desu",
+     "desc": "= être (poli), en fin de phrase nominale.",
+     "ex": "Watashi wa furansu-jin desu. = Je suis français.",
+     "q": [
+         {"q": "« Je suis français » : Watashi wa furansu-jin ___. Quelle copule polie (= être) ?", "a": "desu"},
+     ]},
+    {"name": "Existence aru / iru",
+     "desc": "iru → êtres vivants ; aru → objets/abstrait. Polis : imasu / arimasu.",
+     "ex": "Neko ga imasu. = Il y a un chat. | Hon ga arimasu. = Il y a un livre.",
+     "q": [
+         {"q": "« Il y a un chat » (vivant) : Neko ga ___. (forme polie de iru)", "a": "imasu"},
+         {"q": "« Il y a un livre » (objet) : Hon ga ___. (forme polie de aru)", "a": "arimasu"},
+     ]},
+    {"name": "Counters généraux",
+     "desc": "Compteur natif générique pour les objets : hitotsu, futatsu, mittsu…",
+     "ex": "hitotsu = 1, futatsu = 2, mittsu = 3 (objets).",
+     "q": [
+         {"q": "Compter « un objet » (compteur natif générique) ?", "a": "hitotsu"},
+         {"q": "« deux objets » (compteur natif générique) ?", "a": "futatsu"},
+     ]},
+    {"name": "tai (envie de)",
+     "desc": "Base -masu du verbe sans -masu + -tai = « vouloir faire ».",
+     "ex": "taberu → tabetai (je veux manger) ; nomu → nomitai (je veux boire).",
+     "q": [
+         {"q": "« Je veux manger » à partir de taberu (+ -tai) ?", "a": "tabetai"},
+         {"q": "« Je veux boire » à partir de nomu (+ -tai) ?", "a": "nomitai"},
+     ]},
 ]
 
-def _today_grammar() -> dict:
-    """Rotation déterministe par jour."""
-    idx = date.today().toordinal() % len(GRAMMAR_POINTS)
+def _pick_grammar(p: dict) -> dict:
+    """Sélection AVEC MÉMOIRE : avance d'un point à chaque nouvelle leçon et ne
+    redonne jamais le même point deux fois de suite. Corrige le bug « la même
+    leçon (grammaire) proposée 2× de suite » : avant, l'index était figé sur le
+    jour calendaire → toute leçon du même jour ressortait le point identique.
+    L'index est persisté dans progress.json par l'appelant (save_progress)."""
+    n = len(GRAMMAR_POINTS)
+    last = p.get("grammar_idx")
+    if not isinstance(last, int):
+        idx = date.today().toordinal() % n   # 1re fois : départ déterministe
+    else:
+        idx = (last + 1) % n                 # sinon : point suivant (jamais le même)
+    p["grammar_idx"] = idx
     return GRAMMAR_POINTS[idx]
 
-def _generate_grammar_question(grammar: dict) -> dict:
-    """Demande à Groq une Q/A grammaire basée sur le point du jour.
-    Format strict attendu. Renvoie {'question_text', 'answer'} ou None."""
+# Compat : ancien nom, sans mémoire (à éviter, gardé si appelé ailleurs).
+def _today_grammar() -> dict:
+    return GRAMMAR_POINTS[date.today().toordinal() % len(GRAMMAR_POINTS)]
+
+def _generate_grammar_question(grammar: dict, p: dict = None) -> dict:
+    """Question de grammaire. Priorité à la BANQUE CURÉE (Q/R vérifiées, jamais
+    contradictoires) ; on évite de reposer la même qu'au tour précédent. Groq
+    sert uniquement de secours si un point n'a pas de banque.
+    Renvoie {'question_text', 'answer', 'topic'} ou None."""
+    bank = grammar.get("q") or []
+    if bank:
+        last_q = (p or {}).get("last_grammar_q")
+        choices = [qa for qa in bank if qa["q"] != last_q] or bank
+        qa = random.choice(choices)
+        if p is not None:
+            p["last_grammar_q"] = qa["q"]
+        return {"question_text": qa["q"], "answer": qa["a"], "topic": grammar["name"]}
+
+    # ── Secours Groq (point sans banque) ──
     prompt = (
         f"Sujet : grammaire japonaise pour débutant — {grammar['name']}.\n"
         f"Définition : {grammar['desc']}\n\n"
-        "Génère UNE seule question pratique courte (niveau débutant N5), avec UNE seule réponse non-ambigüe en romaji.\n\n"
+        "Génère UNE seule question pratique courte (niveau débutant N5), avec UNE seule réponse non-ambigüe en romaji.\n"
+        "IMPÉRATIF : la réponse attendue doit être EXACTEMENT le mot que la question demande (pas de contradiction).\n\n"
         "Format STRICT (deux lignes, rien d'autre, pas de markdown) :\n"
         "Q: <question en français, max 1 phrase, peut contenir des romaji>\n"
         "A: <réponse attendue en romaji Hepburn, 1-3 mots>"
@@ -2109,7 +2275,7 @@ async def cmd_japonais(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:
         pass
 
-    grammar_today = _today_grammar()
+    grammar_today = _pick_grammar(p)
     lesson = generate_lesson(today_words, p, p.get("last_quiz_results"), grammar=grammar_today)
     await safe_send(update.message, lesson)
 
@@ -2138,8 +2304,8 @@ async def cmd_japonais(update: Update, context: ContextTypes.DEFAULT_TYPE):
     random.shuffle(quiz_words)
     quiz_words = quiz_words[:10]
 
-    # +1 question grammaire sur le point du jour (générée à la volée par Groq)
-    grammar_q = _generate_grammar_question(grammar_today)
+    # +1 question grammaire sur le point de la leçon (banque curée, Groq en secours)
+    grammar_q = _generate_grammar_question(grammar_today, p)
     if grammar_q:
         quiz_words.append({"type": "grammar", **grammar_q})
 
@@ -3223,7 +3389,7 @@ async def push_morning_lesson(bot: Bot):
         p["today_words"] = [w["romaji"] for w in words]
         mark_seen(p, words)
 
-        grammar_today = _today_grammar()
+        grammar_today = _pick_grammar(p)
         lesson = generate_lesson(words, p, p.get("last_quiz_results"), grammar=grammar_today)
         await safe_send(bot, f"{stats_line(p)}\n\n{lesson}")
 
@@ -3245,8 +3411,8 @@ async def push_morning_lesson(bot: Bot):
         random.shuffle(quiz_words)
         quiz_words = quiz_words[:10]
 
-        # +1 question grammaire sur le point du jour
-        grammar_q = _generate_grammar_question(grammar_today)
+        # +1 question grammaire sur le point de la leçon (banque curée, Groq en secours)
+        grammar_q = _generate_grammar_question(grammar_today, p)
         if grammar_q:
             quiz_words.append({"type": "grammar", **grammar_q})
 

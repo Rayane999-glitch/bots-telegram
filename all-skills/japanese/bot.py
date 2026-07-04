@@ -1429,10 +1429,17 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None, tie
     if not posts:
         return False
 
+    image_only_subs = {s.strip().lower() for s in os.getenv("REDDIT_IMAGE_ONLY_SUBS", "").replace(";", ",").split(",") if s.strip()}
+
+    def _apply_image_only(info):
+        if info["subreddit"].lower() in image_only_subs:
+            info["media"] = [m for m in info["media"] if m["type"] == "photo"]
+        return info
+
     seen = set(p.get("recent_reddit_post_ids", []))
     candidates = []
     for post in posts:
-        info = _reddit_extract_post(post)
+        info = _apply_image_only(_reddit_extract_post(post))
         if not info["media"]:
             continue
         if info["over_18"] and not allow_nsfw:
@@ -1443,7 +1450,7 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None, tie
     if not candidates:
         # Tous déjà vus → on accepte les vus, on relance
         for post in posts:
-            info = _reddit_extract_post(post)
+            info = _apply_image_only(_reddit_extract_post(post))
             if info["media"] and (allow_nsfw or not info["over_18"]):
                 candidates.append(info)
     if not candidates:

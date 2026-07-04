@@ -1308,14 +1308,16 @@ def _reddit_extract_post(post: dict):
         "over_18": bool(d.get("over_18")),
     }
 
-async def _send_reddit_reward(bot, chat_id: int, p: dict) -> bool:
+_TIME_RANGE_FR = {"day": "aujourd'hui", "week": "la semaine", "month": "ce mois", "year": "cette année", "all": "tout temps"}
+
+async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None) -> bool:
     subs_raw = os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT") or ""
     subs = [s.strip().lstrip("r/") for s in subs_raw.replace(",", " ").split() if s.strip()]
     if not subs:
         return False
     allow_nsfw  = os.getenv("REWARD_NSFW", "0") == "1"
     time_range  = os.getenv("REWARD_TIME_RANGE", "year")
-    sub = random.choice(subs)
+    sub = theme.strip().lstrip("r/") if theme else random.choice(subs)
     posts = await _reddit_fetch_top(sub, time_range=time_range, limit=25)
     if not posts:
         return False
@@ -1340,7 +1342,7 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict) -> bool:
         return False
     pick = random.choice(candidates)
     title_short = pick["title"][:120] + ("…" if len(pick["title"]) > 120 else "")
-    caption = f"🎁 Top de r/{sub} (semaine)\n{title_short}\n⬆️ {pick['score']} upvotes"
+    caption = f"🎁 Top de r/{sub} ({_TIME_RANGE_FR.get(time_range, time_range)})\n{title_short}\n⬆️ {pick['score']} upvotes"
 
     try:
         urls = pick["urls"][:10]  # Telegram media_group cap
@@ -1358,44 +1360,6 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict) -> bool:
     recent.append(pick["id"])
     p["recent_reddit_post_ids"] = recent[-100:]
     return True
-
-async def _rule34_fetch_top(tag_combo: str, limit: int = 100, min_score: int = 50) -> list:
-    """Fetch posts from rule34.xxx for a tag combination (e.g. 'feet+blowjob').
-    Requires RULE34_API_KEY + RULE34_USER_ID env vars (free, from account options).
-    Si min_score=0, on désactive le filtre qualité (utile pour les tags rares)."""
-    api_key = os.getenv("RULE34_API_KEY", "").strip()
-    user_id = os.getenv("RULE34_USER_ID", "").strip()
-    if not api_key or not user_id:
-        print("[rule34] manque RULE34_API_KEY + RULE34_USER_ID (depuis rule34.xxx → account → options)")
-        return []
-
-    safe_combo = tag_combo.replace(" ", "_")
-    score_clause = f"+score:>={min_score}" if min_score and min_score > 0 else ""
-    tags = f"{safe_combo}{score_clause}+sort:score:desc"
-    # Random pid 0-19 → variété sur posts 0-2000 du top (au lieu de 0-500) :
-    # évite de reservir en boucle les mêmes images virales d'un tag courant (feet).
-    pid = random.randint(0, 19)
-    url = (
-        f"https://api.rule34.xxx/index.php?page=dapi&s=post&q=index"
-        f"&limit={limit}&pid={pid}&tags={tags}&json=1"
-        f"&api_key={api_key}&user_id={user_id}"
-    )
-    try:
-        async with httpx.AsyncClient(timeout=15, headers={"User-Agent": _REDDIT_UA}) as client:
-            r = await client.get(url)
-            if r.status_code != 200:
-                print(f"[rule34] {tag_combo} HTTP {r.status_code}: {r.text[:150]}")
-                return []
-            try:
-                data = r.json()
-            except Exception:
-                # rule34 retourne parfois une string d'erreur en plain text
-                print(f"[rule34] {tag_combo} réponse non-JSON: {r.text[:200]}")
-                return []
-            return data if isinstance(data, list) else []
-    except Exception as e:
-        print(f"[rule34] fetch error ({tag_combo}): {e}")
-        return []
 
 _redgifs_token_cache = {"token": None, "expires_at": 0.0}
 
@@ -1729,142 +1693,6 @@ async def _send_eporner_reward(bot, chat_id: int, p: dict, theme: str = None) ->
             continue
     return False
 
-async def _send_rule34_reward(bot, chat_id: int, p: dict, theme: str = None) -> bool:
-    if theme:
-        combo = theme.strip().replace(" ", "_")
-    else:
-        tags_raw = os.getenv("RULE34_TAGS", "").strip()
-        if not tags_raw:
-            print("[rule34] RULE34_TAGS vide ou absent")
-            return False
-        combos = [t.strip() for t in tags_raw.replace(";", ",").split(",") if t.strip()]
-        if not combos:
-            return False
-        combo = random.choice(combos)
-    print(f"[rule34] tag combo choisi: '{combo}'")
-    posts = await _rule34_fetch_top(combo, limit=100)
-    print(f"[rule34] fetched {len(posts)} posts pour '{combo}' (score≥50)")
-    if not posts:
-        # Retry sans filtre qualité — tag peut-être rare
-        posts = await _rule34_fetch_top(combo, limit=100, min_score=0)
-        print(f"[rule34] retry sans filtre score: {len(posts)} posts")
-    if not posts:
-        return False
-
-    # Filtre :
-    # - fichiers non-image
-    # - ratios extrêmes (comics multi-panneaux, panoramas) — strict pour éviter
-    #   les longs strips de qualité dégueulasse sur Telegram
-    # - tags indiquant un contenu "comic / texte / multi-panel"
-    COMIC_TAGS = {
-        "comic", "comic_(medium)", "doujinshi", "doujin", "manga_(printed)",
-        "multiple_panels", "panels", "comic_panel", "comic_book", "4koma",
-        "speech_bubble", "text_focus", "english_text", "text_only",
-        "imageset", "image_set",
-    }
-    valid = []
-    for post in posts:
-        url = post.get("file_url") or ""
-        if not url:
-            continue
-        ext = url.lower().split("?")[0].rsplit(".", 1)[-1]
-        if ext in ("mp4", "webm", "swf", "mov", "gif"):
-            continue
-        # Ratio strict : > 5:1 = strip/comic vertical illisible sur Telegram
-        w = int(post.get("width", 0) or 0)
-        h = int(post.get("height", 0) or 0)
-        if w and h:
-            ratio = max(w, h) / min(w, h)
-            if ratio > 5:
-                continue
-        # Tag-based filter pour exclure les comics multi-panneaux
-        post_tags = (post.get("tags") or "").lower()
-        if post_tags:
-            tag_set = set(post_tags.split())
-            if tag_set & COMIC_TAGS:
-                continue
-        valid.append(post)
-    if not valid:
-        return False
-
-    seen      = set(p.get("recent_rule34_ids", []))
-    blacklist = set(p.get("rule34_blacklist", []))
-
-    def post_score(post):
-        # bonus aux posts avec vrai sample (downscale), pénalité sinon
-        s_url = post.get("sample_url") or ""
-        f_url = post.get("file_url") or ""
-        has_real_sample = bool(s_url) and "/samples/" in s_url and s_url != f_url
-        return (1 if has_real_sample else 0, post.get("score", 0))
-
-    candidates = [
-        post for post in valid
-        if str(post.get("id")) not in seen
-        and str(post.get("id")) not in blacklist
-    ]
-    if candidates:
-        # Nouveautés : tri sample d'abord puis score décroissant
-        candidates.sort(key=post_score, reverse=True)
-        pool = candidates[:30]
-        random.shuffle(pool)
-    else:
-        # Pool déjà vu → recycle le PLUS ANCIEN d'abord (jamais 2x le récent).
-        _order = {rid: i for i, rid in enumerate(p.get("recent_rule34_ids", []))}
-        recycled = [post for post in valid if str(post.get("id")) not in blacklist] or list(valid)
-        recycled.sort(key=lambda post: _order.get(str(post.get("id")), -1))
-        pool = recycled[:30]
-
-    # Essaie jusqu'à 8 posts en téléchargeant nous-mêmes (check taille + bytes upload)
-    TG_PHOTO_MAX = 9_500_000  # ~10MB max Telegram upload (on garde marge)
-
-    def _blacklist_post(post_id: str):
-        bl = p.setdefault("rule34_blacklist", [])
-        if post_id not in bl:
-            bl.append(post_id)
-        p["rule34_blacklist"] = bl[-500:]  # cap à 500 pour pas exploser progress.json
-
-    for attempt, pick in enumerate(pool[:8], 1):
-        pid     = str(pick.get("id"))
-        score   = pick.get("score", 0)
-        # Toujours préférer sample_url (downscaled) → file_url fallback
-        url_to_send = pick.get("sample_url") or pick.get("file_url")
-        if not url_to_send:
-            _blacklist_post(pid)
-            continue
-
-        try:
-            async with httpx.AsyncClient(timeout=20, headers={"User-Agent": _REDDIT_UA, "Referer": "https://rule34.xxx/"}) as client:
-                r = await client.get(url_to_send)
-                if r.status_code != 200:
-                    print(f"[rule34] try {attempt}/8 post {pid} dl HTTP {r.status_code}")
-                    _blacklist_post(pid)
-                    continue
-                data = r.content
-                if len(data) > TG_PHOTO_MAX:
-                    print(f"[rule34] try {attempt}/8 post {pid} trop gros ({len(data)//1024} KB)")
-                    _blacklist_post(pid)
-                    continue
-        except Exception as e:
-            print(f"[rule34] try {attempt}/8 post {pid} dl error: {e}")
-            _blacklist_post(pid)
-            continue
-
-        post_url = f"https://rule34.xxx/index.php?page=post&s=view&id={pid}"
-        caption = f"🎁 rule34 — {combo.replace('+', ', ')}\n⬆️ {score} score\n🔗 {post_url}"
-        try:
-            log_event("OUT", f"[MEDIA rule34/{pid}] {caption}")
-            await bot.send_photo(chat_id=chat_id, photo=io.BytesIO(data), caption=caption)
-            recent = [x for x in p.get("recent_rule34_ids", []) if x != pid]
-            recent.append(pid)
-            p["recent_rule34_ids"] = recent[-100:]
-            print(f"[rule34] sent post {pid} ({len(data)//1024} KB)")
-            return True
-        except Exception as e:
-            print(f"[rule34] try {attempt}/8 post {pid} send error: {e}")
-            _blacklist_post(pid)
-            continue
-    return False
-
 async def _send_pool_reward(bot, chat_id: int, p: dict) -> bool:
     pool   = p.get("reward_photos", [])
     recent = p.get("recent_reward_photos", [])
@@ -1888,8 +1716,8 @@ async def _send_pool_reward(bot, chat_id: int, p: dict) -> bool:
 # Sources par FORMAT (règle Rayane) :
 #   image + lien    → eporner
 #   gif/mini-vidéo  → redgifs
-#   image (dessins) → rule34
-PHOTO_SOURCES = ("rule34", "eporner")   # tier "photo" : rule34 (image) prioritaire, eporner fallback
+#   image (réel)    → reddit
+PHOTO_SOURCES = ("reddit",)   # tier "photo" : reddit uniquement, pas de fallback auto (règle Rayane)
 GIF_SOURCES   = ("redgifs",)             # animés (MP4 lus en GIF par Telegram)
 
 # Bonus déclenché quand l'utilisateur répond en hiragana → QCM custom avec
@@ -1908,10 +1736,10 @@ HIRAGANA_BONUS = {
 
 
 # Chaque source a SON propre QCM (pas de mélange) :
-#   eporner → EPORNER_QUERIES (JAV : schoolgirl, hypno…)
-#   redgifs → REDGIFS_TAGS     (gif : feet, asian, blowjob…)
-#   rule34  → RULE34_TAGS      (images/dessins)
-_SOURCE_ENV = {"eporner": "EPORNER_QUERIES", "redgifs": "REDGIFS_TAGS", "rule34": "RULE34_TAGS"}
+#   eporner → EPORNER_QUERIES   (JAV : schoolgirl, hypno…)
+#   redgifs → REDGIFS_TAGS      (gif : feet, asian, blowjob…)
+#   reddit  → REWARD_SUBREDDITS (images réelles, subreddits)
+_SOURCE_ENV = {"eporner": "EPORNER_QUERIES", "redgifs": "REDGIFS_TAGS", "reddit": "REWARD_SUBREDDITS"}
 
 def _themes_for_source(src: str) -> list:
     """Thèmes du QCM pour UNE source donnée (jamais fusionnés entre sources)."""
@@ -1926,11 +1754,11 @@ def _themes_for_source(src: str) -> list:
 
 def _resolve_reward_source(reward: dict, p: dict) -> str:
     """Source qui servira CE reward (lecture seule — n'altère pas l'état).
-    Respecte force_source, sinon : photo→rule34, gif→alternance redgifs↔eporner."""
+    Respecte force_source, sinon : photo→reddit, gif→alternance redgifs↔eporner."""
     if reward.get("force_source"):
         return reward["force_source"]
     if reward.get("tier") == "photo":
-        return "rule34"
+        return "reddit"
     last = p.get("last_gif_source")
     if last == "redgifs":
         return "eporner"
@@ -1941,7 +1769,7 @@ def _resolve_reward_source(reward: dict, p: dict) -> str:
 def _reward_themes() -> list:
     """Compat (texte /aide) : union de tous les thèmes, tous sources confondues."""
     out, seen = [], set()
-    for src in ("eporner", "redgifs", "rule34"):
+    for src in ("eporner", "redgifs", "reddit"):
         for t in _themes_for_source(src):
             if t not in seen:
                 out.append(t); seen.add(t)
@@ -1955,7 +1783,7 @@ async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str 
     if force_source:
         sources = [force_source]
     elif tier == "photo":
-        sources = list(PHOTO_SOURCES)  # rule34 (image) → eporner fallback
+        sources = list(PHOTO_SOURCES)  # reddit uniquement
     elif tier == "gif":
         # ALTERNANCE 1 gif (redgifs) ↔ 1 image+lien (eporner), via last_gif_source
         last = p.get("last_gif_source")
@@ -1968,8 +1796,8 @@ async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str 
     else:
         sources = list(GIF_SOURCES)
     for src in sources:
-        if src == "rule34":
-            if await _send_rule34_reward(bot, chat_id, p, theme=theme):
+        if src == "reddit":
+            if await _send_reddit_reward(bot, chat_id, p, theme=theme):
                 return True
         elif src == "eporner":
             if await _send_eporner_reward(bot, chat_id, p, theme=theme):
@@ -1990,7 +1818,7 @@ async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str 
 async def _show_reward_qcm(bot, chat_id: int, pending: list, p: dict):
     """QCM pour le PROCHAIN reward en queue. Un QCM par cadeau.
     Les thèmes proposés sont CEUX DE LA SOURCE qui servira ce reward (eporner JAV
-    vs redgifs/rule34), jamais mélangés. Les themes custom (bonus) priment."""
+    vs redgifs/reddit), jamais mélangés. Les themes custom (bonus) priment."""
     if not pending:
         return
     next_r = pending[0]
@@ -1999,7 +1827,7 @@ async def _show_reward_qcm(bot, chat_id: int, pending: list, p: dict):
     if not themes:
         return  # rien à proposer
 
-    SRC_LABEL = {"eporner": "🖼️ image + lien", "redgifs": "🎬 GIF/vidéo", "rule34": "🎨 image"}
+    SRC_LABEL = {"eporner": "🖼️ image + lien", "redgifs": "🎬 GIF/vidéo", "reddit": "📸 image"}
     remaining = len(pending) - 1
     header = f"🎁 Récompense {SRC_LABEL.get(src, src)}\nRaison : {next_r.get('reason','-')}"
     if remaining:
@@ -2159,56 +1987,6 @@ async def queue_rewards(bot, chat_id: int, triggers: list, force: bool = False) 
             await _show_reward_qcm(bot, chat_id, remaining, p)
         return sent
 
-
-async def maybe_send_reward(bot, chat_id: int, force: bool = False) -> bool:
-    """Compat wrapper : ancien path qui envoyait juste 1 photo de récompense."""
-    async with _REWARD_LOCK:
-        p = load_progress()
-        today = str(date.today())
-        if p.get("last_reward_date") != today:
-            p["rewards_today"] = 0
-        if not force:
-            if not p.get("today_lesson_done"):
-                return False
-
-        have_reddit  = bool(os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT"))
-        have_rule34  = bool(os.getenv("RULE34_TAGS", "").strip())
-        have_eporner = bool(os.getenv("EPORNER_QUERIES", "").strip())
-        have_redgifs = bool(os.getenv("REDGIFS_TAGS", "").strip())
-        print(f"[reward] sources: reddit={have_reddit} rule34={have_rule34} eporner={have_eporner} redgifs={have_redgifs}")
-
-        sources = []
-        if have_reddit:  sources.append("reddit")
-        if have_rule34:  sources.append("rule34")
-        if have_eporner: sources.append("eporner")
-        if have_redgifs: sources.append("redgifs")
-        random.shuffle(sources)
-        print(f"[reward] try order: {sources}")
-
-        sent = False
-        for src in sources:
-            print(f"[reward] trying {src}…")
-            if src == "reddit":
-                sent = await _send_reddit_reward(bot, chat_id, p)
-            elif src == "rule34":
-                sent = await _send_rule34_reward(bot, chat_id, p)
-            elif src == "eporner":
-                sent = await _send_eporner_reward(bot, chat_id, p)
-            elif src == "redgifs":
-                sent = await _send_redgifs_reward(bot, chat_id, p)
-            print(f"[reward] {src} sent={sent}")
-            if sent:
-                break
-
-        if not sent:
-            sent = await _send_pool_reward(bot, chat_id, p)
-
-        if sent:
-            p["last_reward_date"] = today
-            if not force:
-                p["rewards_today"] = p.get("rewards_today", 0) + 1
-            save_progress(p)
-        return sent
 
 # ── Command handlers ─────────────────────────────────────────────────────────────
 
@@ -2803,7 +2581,7 @@ async def cmd_recompense(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await safe_send(update.message,
             "❌ Aucun reward envoyé. Vérifie :\n"
             "• REWARD_THEMES (pour le QCM)\n"
-            "• RULE34_TAGS, REDGIFS_TAGS, EPORNER_QUERIES (sources)\n"
+            "• REWARD_SUBREDDITS, REDGIFS_TAGS, EPORNER_QUERIES (sources)\n"
             "• /photo pool\n\n"
             "Logs Railway pour le détail."
         )

@@ -1374,12 +1374,8 @@ _TG_VIDEO_MAX  = 48_000_000  # même plafond que redgifs (marge sous les 50MB du
 _REDDIT_POOL_ENV      = {"photo": "REWARD_SUBREDDITS", "gif": "REDDIT_GIF_SUBREDDITS"}
 _REDDIT_THEME_MAP_ENV = {"photo": "REDDIT_THEME_MAP", "gif": "REDDIT_GIF_THEME_MAP"}
 
-def _reddit_theme_map(tier: str = "photo") -> dict:
-    """Mapping explicite thème → subreddit dédié (ex REDDIT_THEME_MAP="feet:rule34feet,rape:RapeR34,…").
-    Évite la recherche floue par mot-clé (testée : 'one_piece' matchait un post Star
-    Wars sans rapport dans r/disneyporn — les mots-clés courts/génériques donnent
-    des faux positifs sur la recherche Reddit). Prioritaire sur _reddit_search_top."""
-    raw = os.getenv(_REDDIT_THEME_MAP_ENV.get(tier, "REDDIT_THEME_MAP"), "")
+def _parse_kv_env(name: str) -> dict:
+    raw = os.getenv(name, "")
     out = {}
     for pair in raw.replace(";", ",").split(","):
         pair = pair.strip()
@@ -1389,6 +1385,20 @@ def _reddit_theme_map(tier: str = "photo") -> dict:
         if k.strip() and v.strip():
             out[k.strip().lower()] = v.strip()
     return out
+
+def _reddit_theme_map(tier: str = "photo") -> dict:
+    """Mapping explicite thème → subreddit dédié (ex REDDIT_THEME_MAP="feet:rule34feet,rape:RapeR34,…").
+    Évite la recherche floue par mot-clé (testée : 'one_piece' matchait un post Star
+    Wars sans rapport dans r/disneyporn — les mots-clés courts/génériques donnent
+    des faux positifs sur la recherche Reddit). Prioritaire sur _reddit_search_top."""
+    return _parse_kv_env(_REDDIT_THEME_MAP_ENV.get(tier, "REDDIT_THEME_MAP"))
+
+def _reddit_query_map() -> dict:
+    """Mapping optionnel thème → texte de recherche réel (REDDIT_QUERY_MAP="saimin:hypnotized").
+    Utile quand le libellé du bouton QCM (mot japonais/romaji, ex 'saimin') ne
+    matche rien tel quel sur Reddit (posts en anglais) : le bouton reste 'saimin'
+    mais la recherche envoyée à Reddit utilise le mot anglais équivalent."""
+    return _parse_kv_env("REDDIT_QUERY_MAP")
 
 async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None, tier: str = "photo", prefer_video: bool = False) -> bool:
     """theme = mot-clé façon rule34 (feet, jasmine, mulan… pour tier=photo ; jav,
@@ -1423,7 +1433,8 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None, tie
             else:
                 posts = await _reddit_fetch_top(mapped_sub, time_range=time_range, limit=25)
         else:
-            posts = await _reddit_search_top(pool, theme.strip(), time_range=time_range, limit=25)
+            query = _reddit_query_map().get(theme.strip().lower(), theme.strip())
+            posts = await _reddit_search_top(pool, query, time_range=time_range, limit=25)
     else:
         posts = await _reddit_fetch_top(random.choice(pool), time_range=time_range, limit=25)
     if not posts:

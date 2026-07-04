@@ -1804,8 +1804,45 @@ async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str 
     return False
 
 
+# Les 3 types de récompense choisissables librement (règle Rayane 2026-07-05) :
+# à chaque reward SANS force_source imposé (tests et bonus forcent déjà leur
+# source), on demande d'abord LE TYPE avant de proposer les thèmes de ce type.
+REWARD_TYPE_CHOICES = [
+    ("eporner", "🎬 Film (image + lien)"),
+    ("reddit_gif", "🎞️ Gif / vidéo"),
+    ("reddit", "📸 Image"),
+]
+SRC_LABEL = dict(REWARD_TYPE_CHOICES)
+
 async def _show_reward_qcm(bot, chat_id: int, pending: list, p: dict):
     """QCM pour le PROCHAIN reward en queue. Un QCM par cadeau.
+    Si le reward n'a pas de force_source (cas normal, hors tests/bonus) : demande
+    D'ABORD le type (film/gif/image) via _show_type_qcm. Sinon, va direct au QCM
+    de thème de la source imposée."""
+    if not pending:
+        return
+    next_r = pending[0]
+    if not next_r.get("force_source") and not next_r.get("themes"):
+        await _show_type_qcm(bot, chat_id, pending)
+        return
+    await _show_theme_qcm(bot, chat_id, pending, p)
+
+async def _show_type_qcm(bot, chat_id: int, pending: list):
+    """Demande le TYPE de récompense (film/gif/image) — libre choix à chaque fois."""
+    next_r = pending[0]
+    remaining = len(pending) - 1
+    header = f"🎁 Récompense !\nRaison : {next_r.get('reason','-')}"
+    if remaining:
+        header += f"\n(+ {remaining} autre(s) après celle-ci)"
+    text = header + "\n\nChoisis le type :"
+    rows = [[InlineKeyboardButton(label, callback_data=f"rwtype|{src}")] for src, label in REWARD_TYPE_CHOICES]
+    try:
+        await bot.send_message(chat_id=chat_id, text=text, reply_markup=InlineKeyboardMarkup(rows))
+    except Exception as e:
+        print(f"[reward type qcm] send error: {e}")
+
+async def _show_theme_qcm(bot, chat_id: int, pending: list, p: dict):
+    """QCM de thème pour le PROCHAIN reward en queue (force_source déjà connu).
     Les thèmes proposés sont CEUX DE LA SOURCE qui servira ce reward (eporner JAV
     vs reddit/reddit_gif), jamais mélangés. Les themes custom (bonus) priment."""
     if not pending:
@@ -1816,7 +1853,6 @@ async def _show_reward_qcm(bot, chat_id: int, pending: list, p: dict):
     if not themes:
         return  # rien à proposer
 
-    SRC_LABEL = {"eporner": "🖼️ image + lien", "reddit_gif": "🎬 GIF/vidéo", "reddit": "📸 image"}
     remaining = len(pending) - 1
     header = f"🎁 Récompense {SRC_LABEL.get(src, src)}\nRaison : {next_r.get('reason','-')}"
     if remaining:
@@ -1837,6 +1873,38 @@ async def _show_reward_qcm(bot, chat_id: int, pending: list, p: dict):
         await bot.send_message(chat_id=chat_id, text=text, reply_markup=InlineKeyboardMarkup(rows))
     except Exception as e:
         print(f"[reward qcm] send error: {e}")
+
+
+async def on_reward_type_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Callback : choix du TYPE (film/gif/image) → fixe force_source puis affiche le QCM de thème."""
+    q = update.callback_query
+    if not q:
+        return
+    try:
+        await q.answer()
+    except Exception:
+        pass
+    if not q.data or not q.data.startswith("rwtype|"):
+        return
+    chosen_source = q.data.split("|", 1)[1]
+    chat_id = q.message.chat_id
+
+    async with _REWARD_LOCK:
+        p = load_progress()
+        pending = p.get("pending_rewards", [])
+        if not pending:
+            try:
+                await q.edit_message_text("🤷 Plus rien en attente.")
+            except Exception:
+                pass
+            return
+        pending[0]["force_source"] = chosen_source
+        save_progress(p)
+        try:
+            await q.edit_message_text(f"Type choisi : {SRC_LABEL.get(chosen_source, chosen_source)}")
+        except Exception:
+            pass
+        await _show_theme_qcm(context.bot, chat_id, pending, p)
 
 
 async def on_reward_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1941,9 +2009,18 @@ async def queue_rewards(bot, chat_id: int, triggers: list, force: bool = False) 
 
         pending = p["pending_rewards"]
 
-        # QCM si la source du prochain reward a des thèmes (ou thèmes custom du bonus)
-        next_src = _resolve_reward_source(pending[0], p) if pending else None
-        has_qcm = bool(pending and (pending[0].get("themes") or _themes_for_source(next_src)))
+        # QCM si : thèmes custom (bonus), ou source imposée avec des thèmes, ou
+        # AUCUNE source imposée (cas normal → QCM de type film/gif/image d'abord).
+        if pending:
+            next_r = pending[0]
+            if next_r.get("themes"):
+                has_qcm = True
+            elif next_r.get("force_source"):
+                has_qcm = bool(_themes_for_source(next_r["force_source"]))
+            else:
+                has_qcm = True  # pas de source imposée → QCM de type toujours affiché
+        else:
+            has_qcm = False
         if has_qcm:
             save_progress(p)
             await _show_reward_qcm(bot, chat_id, pending, p)
@@ -2536,7 +2613,7 @@ async def cmd_aide(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/nouveau romaji : trad — ajouter un mot en priorité\n"
         "/connu — marquer mots du jour comme acquis\n"
         "/stop — annuler quiz/action en cours\n"
-        "/recompense — forcer un envoi de récompense (test)\n"
+        "/recompense photo|gif|film — forcer l'envoi d'un type de récompense précis (test)\n"
         "/photo — envoie une photo AVEC /photo en légende pour la mettre au pool\n"
         "/import — importer un JSON (Discord/Reddit export)\n\n"
         "🎤 Réponds aussi par message vocal — je transcris via Whisper\n\n"
@@ -2553,17 +2630,20 @@ async def cmd_recompense(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     args = " ".join(context.args).lower().strip() if context.args else ""
 
-    if "video" in args or "eporner" in args or "jav" in args:
+    if "video" in args or "jav" in args:
         await safe_send(update.message, "🎁 Test bonus vidéo JAV…")
         bonus = dict(HIRAGANA_BONUS)
         bonus["reason"] = "test /recompense video"
         triggers = [bonus]
+    elif "film" in args or "eporner" in args:
+        await safe_send(update.message, "🎁 Test récompense film (image + lien)…")
+        triggers = [{"tier": "gif", "reason": "test /recompense film", "force_source": "eporner"}]
     elif "gif" in args:
         await safe_send(update.message, "🎁 Test récompense gif…")
-        triggers = [("gif", "test /recompense gif")]
+        triggers = [{"tier": "gif", "reason": "test /recompense gif", "force_source": "reddit_gif"}]
     else:
         await safe_send(update.message, "🎁 Test récompense photo…")
-        triggers = [("photo", "test /recompense")]
+        triggers = [{"tier": "photo", "reason": "test /recompense", "force_source": "reddit"}]
 
     sent = await queue_rewards(context.bot, chat_id, triggers, force=True)
     if not sent:
@@ -3317,6 +3397,7 @@ def main():
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, handle_voice))
     app.add_handler(MessageHandler(filters.Document.ALL, handle_document))
+    app.add_handler(CallbackQueryHandler(on_reward_type_callback, pattern=r"^rwtype\|"))
     app.add_handler(CallbackQueryHandler(on_reward_callback, pattern=r"^rw\|"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, _with_progress_lock(handle_message)))
 

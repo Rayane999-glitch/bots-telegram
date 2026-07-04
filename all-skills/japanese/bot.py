@@ -1400,17 +1400,31 @@ def _reddit_query_map() -> dict:
     mais la recherche envoyée à Reddit utilise le mot anglais équivalent."""
     return _parse_kv_env("REDDIT_QUERY_MAP")
 
+_REDDIT_SEARCH_THEMES_ENV = {"photo": "REDDIT_SEARCH_THEMES", "gif": "REDDIT_GIF_SEARCH_THEMES"}
+
+def _reddit_search_themes(tier: str = "photo") -> set:
+    """Liste EXPLICITE des thèmes qui doivent chercher un mot-clé dans leur sub mappé
+    (au lieu d'un top brut), même si ce sub sert aussi un thème resté en top brut.
+    Remplace l'ancienne détection automatique 'sub partagé si >1 thème pointe
+    dessus' : testée avec jav+saimin tous deux sur r/JAV, cette détection forçait
+    À TORT 'jav' en recherche aussi (chercher 'jav' dans r/JAV remonte des threads
+    de discussion en tête, pas le contenu vidéo qualifié du top brut). Liste explicite :
+    jav reste en top brut, seul 'saimin' est listé ici → lui seul cherche."""
+    raw = os.getenv(_REDDIT_SEARCH_THEMES_ENV.get(tier, "REDDIT_SEARCH_THEMES"), "")
+    return {t.strip().lower() for t in raw.replace(";", ",").split(",") if t.strip()}
+
 async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None, tier: str = "photo", prefer_video: bool = False) -> bool:
     """theme = mot-clé façon rule34 (feet, jasmine, mulan… pour tier=photo ; jav,
-    asian, blowjob, rought pour tier=gif). Si le mapping thème→sub du tier associe
-    ce thème à un subreddit précis :
-    - sub DÉDIÉ à ce seul thème (rule34feet, RapeR34, GoonToOnePieceGirls, JAV,
-      AsianHotties, Blowjobs, RoughSex) : déjà 100% qualifié, top brut du sub —
-      chercher un mot-clé ne ferait que réduire le pool pour rien (beaucoup de
+    asian, blowjob, rought, saimin pour tier=gif). Si le mapping thème→sub du tier
+    associe ce thème à un subreddit précis :
+    - thème PAS listé dans _reddit_search_themes(tier) : top brut du sub — déjà
+      100% qualifié, chercher un mot-clé réduirait le pool pour rien (beaucoup de
       titres de posts ne contiennent pas littéralement le nom du thème).
-    - sub PARTAGÉ par plusieurs thèmes (disneyporn pour mulan ET jasmine) :
-      recherche du mot-clé DANS ce sub, sinon on mélange les personnages.
-    Partagé/dédié détecté automatiquement (sub utilisé par >1 thème dans le map).
+    - thème LISTÉ (ex: mulan/jasmine/disney sur disneyporn, saimin sur JAV) :
+      recherche du mot-clé (ou son équivalent via _reddit_query_map) DANS ce sub,
+      pour cibler le bon personnage/sous-thème sans polluer un sub partagé, ou
+      sans dénaturer un sub par ailleurs dédié à un autre thème (jav reste en
+      top brut même si saimin partage aussi r/JAV).
     Si le thème n'est mappé à rien : recherche par mot-clé dans tout le pool du
     tier (best-effort, thème pas encore mappé). Sans theme (surprise) : top
     aléatoire d'1 sub du pool. prefer_video=True (tier gif) : priorise les
@@ -1424,16 +1438,17 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None, tie
     time_range = os.getenv("REWARD_TIME_RANGE", "year")
 
     if theme:
+        theme_key = theme.strip().lower()
         theme_map = _reddit_theme_map(tier)
-        mapped_sub = theme_map.get(theme.strip().lower())
+        mapped_sub = theme_map.get(theme_key)
         if mapped_sub:
-            shared = sum(1 for s in theme_map.values() if s == mapped_sub) > 1
-            if shared:
-                posts = await _reddit_search_top([mapped_sub], theme.strip(), time_range=time_range, limit=25)
+            if theme_key in _reddit_search_themes(tier):
+                query = _reddit_query_map().get(theme_key, theme.strip())
+                posts = await _reddit_search_top([mapped_sub], query, time_range=time_range, limit=25)
             else:
                 posts = await _reddit_fetch_top(mapped_sub, time_range=time_range, limit=25)
         else:
-            query = _reddit_query_map().get(theme.strip().lower(), theme.strip())
+            query = _reddit_query_map().get(theme_key, theme.strip())
             posts = await _reddit_search_top(pool, query, time_range=time_range, limit=25)
     else:
         posts = await _reddit_fetch_top(random.choice(pool), time_range=time_range, limit=25)

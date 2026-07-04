@@ -1387,13 +1387,18 @@ def _reddit_theme_map() -> dict:
 
 async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None) -> bool:
     """theme = mot-clé façon rule34 (feet, jasmine, mulan…). Si REDDIT_THEME_MAP
-    associe ce thème à un subreddit précis, RECHERCHE ce mot-clé DANS ce seul sub
-    (pas un simple top brut : un sub partagé par 2 thèmes comme disneyporn -
-    mulan ET jasmine - donnerait sinon n'importe quel post du sub, pas forcément
-    du bon personnage). Sinon, recherche par mot-clé dans tout le pool
-    REWARD_SUBREDDITS via _reddit_search_top (best-effort pour un thème pas encore
-    mappé). Sans theme (surprise) : top aléatoire d'1 sub du pool. Essaie jusqu'à
-    5 candidats avant d'abandonner (comme redgifs/eporner)."""
+    associe ce thème à un subreddit précis :
+    - sub DÉDIÉ à ce seul thème (feet→rule34feet, rape→RapeR34, one_piece→
+      GoonToOnePieceGirls) : déjà 100% qualifié, top brut du sub — chercher un
+      mot-clé ne ferait que réduire le pool pour rien (beaucoup de titres de
+      posts ne contiennent pas littéralement le nom du thème).
+    - sub PARTAGÉ par plusieurs thèmes (disneyporn pour mulan ET jasmine) :
+      recherche du mot-clé DANS ce sub, sinon on mélange les personnages.
+    Partagé/dédié détecté automatiquement (sub utilisé par >1 thème dans le map).
+    Si le thème n'est mappé à rien : recherche par mot-clé dans tout le pool
+    REWARD_SUBREDDITS via _reddit_search_top (best-effort, thème pas encore
+    mappé). Sans theme (surprise) : top aléatoire d'1 sub du pool. Essaie
+    jusqu'à 5 candidats avant d'abandonner (comme redgifs/eporner)."""
     pool_raw = os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT") or ""
     pool = [s.strip().lstrip("r/") for s in pool_raw.replace(",", " ").split() if s.strip()]
     if not pool:
@@ -1402,9 +1407,14 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None) -> 
     time_range = os.getenv("REWARD_TIME_RANGE", "year")
 
     if theme:
-        mapped_sub = _reddit_theme_map().get(theme.strip().lower())
+        theme_map = _reddit_theme_map()
+        mapped_sub = theme_map.get(theme.strip().lower())
         if mapped_sub:
-            posts = await _reddit_search_top([mapped_sub], theme.strip(), time_range=time_range, limit=25)
+            shared = sum(1 for s in theme_map.values() if s == mapped_sub) > 1
+            if shared:
+                posts = await _reddit_search_top([mapped_sub], theme.strip(), time_range=time_range, limit=25)
+            else:
+                posts = await _reddit_fetch_top(mapped_sub, time_range=time_range, limit=25)
         else:
             posts = await _reddit_search_top(pool, theme.strip(), time_range=time_range, limit=25)
     else:

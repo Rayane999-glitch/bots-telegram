@@ -1387,11 +1387,13 @@ def _reddit_theme_map() -> dict:
 
 async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None) -> bool:
     """theme = mot-clé façon rule34 (feet, jasmine, mulan…). Si REDDIT_THEME_MAP
-    associe ce thème à un subreddit précis, fetch direct de ce sub (fiable, pas de
-    recherche floue). Sinon, recherche par mot-clé dans le pool REWARD_SUBREDDITS
-    via _reddit_search_top (best-effort pour un thème pas encore mappé). Sans theme
-    (surprise) : top aléatoire d'1 sub du pool. Essaie jusqu'à 5 candidats avant
-    d'abandonner (comme redgifs/eporner)."""
+    associe ce thème à un subreddit précis, RECHERCHE ce mot-clé DANS ce seul sub
+    (pas un simple top brut : un sub partagé par 2 thèmes comme disneyporn -
+    mulan ET jasmine - donnerait sinon n'importe quel post du sub, pas forcément
+    du bon personnage). Sinon, recherche par mot-clé dans tout le pool
+    REWARD_SUBREDDITS via _reddit_search_top (best-effort pour un thème pas encore
+    mappé). Sans theme (surprise) : top aléatoire d'1 sub du pool. Essaie jusqu'à
+    5 candidats avant d'abandonner (comme redgifs/eporner)."""
     pool_raw = os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT") or ""
     pool = [s.strip().lstrip("r/") for s in pool_raw.replace(",", " ").split() if s.strip()]
     if not pool:
@@ -1402,7 +1404,7 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None) -> 
     if theme:
         mapped_sub = _reddit_theme_map().get(theme.strip().lower())
         if mapped_sub:
-            posts = await _reddit_fetch_top(mapped_sub, time_range=time_range, limit=25)
+            posts = await _reddit_search_top([mapped_sub], theme.strip(), time_range=time_range, limit=25)
         else:
             posts = await _reddit_search_top(pool, theme.strip(), time_range=time_range, limit=25)
     else:

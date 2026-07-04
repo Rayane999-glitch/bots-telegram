@@ -1369,12 +1369,17 @@ def _reddit_extract_post(post: dict):
 _TIME_RANGE_FR = {"day": "aujourd'hui", "week": "la semaine", "month": "ce mois", "year": "cette année", "all": "tout temps"}
 _TG_VIDEO_MAX  = 48_000_000  # même plafond que redgifs (marge sous les 50MB durs de Telegram)
 
-def _reddit_theme_map() -> dict:
-    """Mapping explicite thème → subreddit dédié (REDDIT_THEME_MAP="feet:rule34feet,rape:RapeR34,…").
+# Chaque tier reddit a son propre pool de subreddits + mapping thème→sub dédié,
+# pour ne pas mélanger les deux univers (personnages/rule34 vs JAV/gif).
+_REDDIT_POOL_ENV      = {"photo": "REWARD_SUBREDDITS", "gif": "REDDIT_GIF_SUBREDDITS"}
+_REDDIT_THEME_MAP_ENV = {"photo": "REDDIT_THEME_MAP", "gif": "REDDIT_GIF_THEME_MAP"}
+
+def _reddit_theme_map(tier: str = "photo") -> dict:
+    """Mapping explicite thème → subreddit dédié (ex REDDIT_THEME_MAP="feet:rule34feet,rape:RapeR34,…").
     Évite la recherche floue par mot-clé (testée : 'one_piece' matchait un post Star
     Wars sans rapport dans r/disneyporn — les mots-clés courts/génériques donnent
     des faux positifs sur la recherche Reddit). Prioritaire sur _reddit_search_top."""
-    raw = os.getenv("REDDIT_THEME_MAP", "")
+    raw = os.getenv(_REDDIT_THEME_MAP_ENV.get(tier, "REDDIT_THEME_MAP"), "")
     out = {}
     for pair in raw.replace(";", ",").split(","):
         pair = pair.strip()
@@ -1385,21 +1390,23 @@ def _reddit_theme_map() -> dict:
             out[k.strip().lower()] = v.strip()
     return out
 
-async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None) -> bool:
-    """theme = mot-clé façon rule34 (feet, jasmine, mulan…). Si REDDIT_THEME_MAP
-    associe ce thème à un subreddit précis :
-    - sub DÉDIÉ à ce seul thème (feet→rule34feet, rape→RapeR34, one_piece→
-      GoonToOnePieceGirls) : déjà 100% qualifié, top brut du sub — chercher un
-      mot-clé ne ferait que réduire le pool pour rien (beaucoup de titres de
-      posts ne contiennent pas littéralement le nom du thème).
+async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None, tier: str = "photo", prefer_video: bool = False) -> bool:
+    """theme = mot-clé façon rule34 (feet, jasmine, mulan… pour tier=photo ; jav,
+    asian, blowjob, rought pour tier=gif). Si le mapping thème→sub du tier associe
+    ce thème à un subreddit précis :
+    - sub DÉDIÉ à ce seul thème (rule34feet, RapeR34, GoonToOnePieceGirls, JAV,
+      AsianHotties, Blowjobs, RoughSex) : déjà 100% qualifié, top brut du sub —
+      chercher un mot-clé ne ferait que réduire le pool pour rien (beaucoup de
+      titres de posts ne contiennent pas littéralement le nom du thème).
     - sub PARTAGÉ par plusieurs thèmes (disneyporn pour mulan ET jasmine) :
       recherche du mot-clé DANS ce sub, sinon on mélange les personnages.
     Partagé/dédié détecté automatiquement (sub utilisé par >1 thème dans le map).
-    Si le thème n'est mappé à rien : recherche par mot-clé dans tout le pool
-    REWARD_SUBREDDITS via _reddit_search_top (best-effort, thème pas encore
-    mappé). Sans theme (surprise) : top aléatoire d'1 sub du pool. Essaie
-    jusqu'à 5 candidats avant d'abandonner (comme redgifs/eporner)."""
-    pool_raw = os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT") or ""
+    Si le thème n'est mappé à rien : recherche par mot-clé dans tout le pool du
+    tier (best-effort, thème pas encore mappé). Sans theme (surprise) : top
+    aléatoire d'1 sub du pool. prefer_video=True (tier gif) : priorise les
+    candidats vidéo/gif sur les images, sans les exclure. Essaie jusqu'à 5
+    candidats avant d'abandonner (comme avant avec redgifs/eporner)."""
+    pool_raw = os.getenv(_REDDIT_POOL_ENV.get(tier, "REWARD_SUBREDDITS")) or ""
     pool = [s.strip().lstrip("r/") for s in pool_raw.replace(",", " ").split() if s.strip()]
     if not pool:
         return False
@@ -1407,7 +1414,7 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None) -> 
     time_range = os.getenv("REWARD_TIME_RANGE", "year")
 
     if theme:
-        theme_map = _reddit_theme_map()
+        theme_map = _reddit_theme_map(tier)
         mapped_sub = theme_map.get(theme.strip().lower())
         if mapped_sub:
             shared = sum(1 for s in theme_map.values() if s == mapped_sub) > 1
@@ -1442,6 +1449,8 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None) -> 
     if not candidates:
         return False
     random.shuffle(candidates)
+    if prefer_video:
+        candidates.sort(key=lambda info: 0 if info["media"][0]["type"] != "photo" else 1)
 
     for attempt, pick in enumerate(candidates[:5], 1):
         title_short = pick["title"][:120] + ("…" if len(pick["title"]) > 120 else "")
@@ -1504,156 +1513,6 @@ async def _redgifs_token() -> str:
     except Exception as e:
         print(f"[redgifs] auth error: {e}")
         return None
-
-async def _redgifs_search(query: str, limit: int = 80) -> list:
-    from urllib.parse import urlencode
-    token = await _redgifs_token()
-    if not token:
-        return []
-    params = {
-        "search_text": query,
-        "order": "top",
-        "type": "g",   # gifs animés
-        "count": str(min(limit, 80)),
-        # Random page 1-3 → variété sur posts 1-240 du top
-        "page": str(random.randint(1, 3)),
-    }
-    url = "https://api.redgifs.com/v2/gifs/search?" + urlencode(params)
-    headers = {"Authorization": f"Bearer {token}", "User-Agent": _REDDIT_UA}
-    try:
-        async with httpx.AsyncClient(timeout=15, headers=headers) as client:
-            r = await client.get(url)
-            if r.status_code != 200:
-                print(f"[redgifs] '{query}' HTTP {r.status_code}: {r.text[:200]}")
-                return []
-            return r.json().get("gifs") or []
-    except Exception as e:
-        print(f"[redgifs] fetch error ({query}): {e}")
-        return []
-
-async def _send_redgifs_reward(bot, chat_id: int, p: dict, theme: str = None) -> bool:
-    if theme:
-        query = theme.strip()
-    else:
-        queries_raw = os.getenv("REDGIFS_TAGS", "").strip()
-        if not queries_raw:
-            print("[redgifs] REDGIFS_TAGS vide ou absent")
-            return False
-        queries = [q.strip() for q in queries_raw.replace(";", ",").split(",") if q.strip()]
-        if not queries:
-            return False
-        query = random.choice(queries)
-    print(f"[redgifs] query choisi: '{query}'")
-    gifs = await _redgifs_search(query, limit=80)
-    print(f"[redgifs] fetched {len(gifs)} gifs (brut)")
-
-    # ── Filtre par tag : strict d'abord, mais on garde un pool ≥20 pour éviter
-    # de reservir toujours le même top viral si le tag exact n'a que 1-2 matches.
-    if gifs and query:
-        q_low = query.lower().strip().replace("_", " ")
-        q_alt = q_low.replace(" ", "_")
-        def _tag_match(g):
-            tags = [t.lower() for t in (g.get("tags") or [])]
-            return q_low in tags or q_alt in tags
-        def _tag_loose(g):
-            tags = [t.lower() for t in (g.get("tags") or [])]
-            return any(q_low in t or q_alt in t for t in tags)
-
-        strict = [g for g in gifs if _tag_match(g)]
-        loose  = [g for g in gifs if _tag_loose(g)]
-
-        MIN_POOL = 20
-        if len(strict) >= MIN_POOL:
-            gifs = strict
-            print(f"[redgifs] strict tag pool: {len(gifs)} gifs")
-        elif len(loose) >= MIN_POOL:
-            gifs = loose
-            print(f"[redgifs] loose tag pool: {len(gifs)} gifs")
-        else:
-            # Trop peu de matchs de tag exact (ex: 'blowjob' n'a qu'1 tag exact
-            # sur 80 résultats) → on NE réduit PAS la pool : on garde TOUS les
-            # résultats de la recherche (déjà pertinents), juste réordonnés pour
-            # mettre les matchs en tête. Sinon pool=1 → même gif servi en boucle.
-            strict_ids = {g.get("id") for g in strict}
-            loose_ids  = {g.get("id") for g in loose}
-            rest = [g for g in gifs if g.get("id") not in strict_ids and g.get("id") not in loose_ids]
-            extra_loose = [g for g in loose if g.get("id") not in strict_ids]
-            gifs = strict + extra_loose + rest
-            print(f"[redgifs] pool élargie (peu de tags exacts): "
-                  f"{len(strict)} strict + {len(extra_loose)} loose + {len(rest)} bruts = {len(gifs)} gifs")
-
-    if not gifs:
-        return False
-
-    seen      = set(p.get("recent_redgifs_ids", []))
-    blacklist = set(p.get("redgifs_blacklist", []))
-    candidates = [
-        g for g in gifs
-        if g.get("id") and str(g.get("id")) not in seen and str(g.get("id")) not in blacklist
-    ]
-    if candidates:
-        random.shuffle(candidates)
-    else:
-        # Pool entièrement déjà vu → recycle le PLUS ANCIEN d'abord (jamais 2x le récent).
-        # recent_redgifs_ids est chronologique (vieux→récent) : index bas = vu il y a longtemps.
-        _order = {gid: i for i, gid in enumerate(p.get("recent_redgifs_ids", []))}
-        candidates = [g for g in gifs if str(g.get("id")) not in blacklist] or list(gifs)
-        candidates.sort(key=lambda g: _order.get(str(g.get("id")), -1))
-
-    def _blacklist(gid: str):
-        bl = p.setdefault("redgifs_blacklist", [])
-        if gid not in bl:
-            bl.append(gid)
-        p["redgifs_blacklist"] = bl[-500:]
-
-    TG_ANIM_MAX = 48_000_000  # ~48MB : juste sous le plafond DUR Telegram de 50MB (au-delà = rejet). Pic RAM ~100MB, OK sur VM 512MB (rewards sérialisés par le lock)
-    for attempt, g in enumerate(candidates[:5], 1):
-        gid = str(g.get("id"))
-        urls = g.get("urls", {}) or {}
-        # SD d'abord (plus rapide, taille réduite) puis HD en fallback
-        video_url = urls.get("sd") or urls.get("hd")
-        if not video_url:
-            _blacklist(gid)
-            continue
-
-        likes    = g.get("likes", 0) or 0
-        views    = g.get("views", 0) or 0
-        duration = int(g.get("duration", 0) or 0)
-        watch_url = f"https://www.redgifs.com/watch/{gid}"
-        caption  = f"🎁 redgifs — top '{query}'\n💗 {likes:,} · 👁 {views:,} · ⏱ {duration}s\n🔗 {watch_url}"
-
-        try:
-            async with httpx.AsyncClient(timeout=30, headers={"User-Agent": _REDDIT_UA}) as client:
-                r = await client.get(video_url)
-                if r.status_code != 200:
-                    print(f"[redgifs] try {attempt}/5 gif {gid} dl HTTP {r.status_code}")
-                    _blacklist(gid)
-                    continue
-                data = r.content
-                if len(data) > TG_ANIM_MAX:
-                    print(f"[redgifs] try {attempt}/5 gif {gid} trop gros ({len(data)//1024} KB)")
-                    _blacklist(gid)
-                    continue
-        except Exception as e:
-            print(f"[redgifs] try {attempt}/5 gif {gid} dl error: {e}")
-            _blacklist(gid)
-            continue
-
-        try:
-            buf = io.BytesIO(data)
-            buf.name = f"redgifs_{gid}.mp4"
-            log_event("OUT", f"[MEDIA redgifs/{gid}] {caption}")
-            await bot.send_animation(chat_id=chat_id, animation=buf, caption=caption)
-            recent = [x for x in p.get("recent_redgifs_ids", []) if x != gid]
-            recent.append(gid)
-            p["recent_redgifs_ids"] = recent[-100:]
-            print(f"[redgifs] sent gif {gid} ({len(data)//1024} KB)")
-            return True
-        except Exception as e:
-            print(f"[redgifs] try {attempt}/5 gif {gid} send error: {e}")
-            _blacklist(gid)
-            continue
-    return False
 
 async def _eporner_fetch_top(query: str, limit: int = 50, page: int = None) -> list:
     """Recherche eporner.com — pas de clé API requise. Page random 1-3 par défaut,
@@ -1836,10 +1695,10 @@ async def _send_pool_reward(bot, chat_id: int, p: dict) -> bool:
 
 # Sources par FORMAT (règle Rayane) :
 #   image + lien    → eporner
-#   gif/mini-vidéo  → redgifs
-#   image (réel)    → reddit
-PHOTO_SOURCES = ("reddit",)   # tier "photo" : reddit uniquement, pas de fallback auto (règle Rayane)
-GIF_SOURCES   = ("redgifs",)             # animés (MP4 lus en GIF par Telegram)
+#   gif/mini-vidéo  → reddit_gif (pool dédié REDDIT_GIF_SUBREDDITS, ex-redgifs.com direct)
+#   image (réel)    → reddit (pool REWARD_SUBREDDITS)
+PHOTO_SOURCES = ("reddit",)       # tier "photo" : reddit uniquement, pas de fallback auto (règle Rayane)
+GIF_SOURCES   = ("reddit_gif",)   # animés, priorise vidéo/gif (MP4 lus en GIF par Telegram)
 
 # Bonus déclenché quand l'utilisateur répond en hiragana → QCM custom avec
 # thèmes JAV ciblés, forcé sur eporner (vraies vidéos).
@@ -1857,12 +1716,12 @@ HIRAGANA_BONUS = {
 
 
 # Chaque source a SON propre QCM (pas de mélange) :
-#   eporner → EPORNER_QUERIES (JAV : schoolgirl, hypno…)
-#   redgifs → REDGIFS_TAGS    (gif : feet, asian, blowjob…)
-#   reddit  → RULE34_TAGS     (mêmes thèmes qu'avant : feet, rape, one_piece, mulan,
-#             jasmine — nom de var historique gardé tel quel, cherchés maintenant
-#             dans le pool REWARD_SUBREDDITS via _reddit_search_top, pas dans rule34.xxx)
-_SOURCE_ENV = {"eporner": "EPORNER_QUERIES", "redgifs": "REDGIFS_TAGS", "reddit": "RULE34_TAGS"}
+#   eporner    → EPORNER_QUERIES (JAV : schoolgirl, hypno…)
+#   reddit     → RULE34_TAGS     (feet, rape, one_piece, mulan, jasmine — nom de
+#                var historique gardé tel quel, cherchés dans REWARD_SUBREDDITS)
+#   reddit_gif → REDGIFS_TAGS    (jav, asian, blowjob, rought — nom de var
+#                historique gardé tel quel, cherchés dans REDDIT_GIF_SUBREDDITS)
+_SOURCE_ENV = {"eporner": "EPORNER_QUERIES", "reddit_gif": "REDGIFS_TAGS", "reddit": "RULE34_TAGS"}
 
 def _themes_for_source(src: str) -> list:
     """Thèmes du QCM pour UNE source donnée (jamais fusionnés entre sources)."""
@@ -1877,22 +1736,22 @@ def _themes_for_source(src: str) -> list:
 
 def _resolve_reward_source(reward: dict, p: dict) -> str:
     """Source qui servira CE reward (lecture seule — n'altère pas l'état).
-    Respecte force_source, sinon : photo→reddit, gif→alternance redgifs↔eporner."""
+    Respecte force_source, sinon : photo→reddit, gif→alternance reddit_gif↔eporner."""
     if reward.get("force_source"):
         return reward["force_source"]
     if reward.get("tier") == "photo":
         return "reddit"
     last = p.get("last_gif_source")
-    if last == "redgifs":
+    if last == "reddit_gif":
         return "eporner"
     if last == "eporner":
-        return "redgifs"
-    return "redgifs" if random.random() < 0.5 else "eporner"
+        return "reddit_gif"
+    return "reddit_gif" if random.random() < 0.5 else "eporner"
 
 def _reward_themes() -> list:
     """Compat (texte /aide) : union de tous les thèmes, tous sources confondues."""
     out, seen = [], set()
-    for src in ("eporner", "redgifs", "reddit"):
+    for src in ("eporner", "reddit_gif", "reddit"):
         for t in _themes_for_source(src):
             if t not in seen:
                 out.append(t); seen.add(t)
@@ -1902,35 +1761,35 @@ def _reward_themes() -> list:
 async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str = None, force_source: str = None) -> bool:
     """Envoie 1 reward d'un tier donné. Si theme fourni, l'utilise comme tag/query.
     Si force_source fourni → uniquement cette source (ex: 'eporner' pour bonus JAV).
-    Sinon ordre selon le tier — alternance redgifs/eporner pour le tier 'gif'."""
+    Sinon ordre selon le tier — alternance reddit_gif/eporner pour le tier 'gif'."""
     if force_source:
         sources = [force_source]
     elif tier == "photo":
         sources = list(PHOTO_SOURCES)  # reddit uniquement
     elif tier == "gif":
-        # ALTERNANCE 1 gif (redgifs) ↔ 1 image+lien (eporner), via last_gif_source
+        # ALTERNANCE 1 gif (reddit_gif) ↔ 1 image+lien (eporner), via last_gif_source
         last = p.get("last_gif_source")
-        if last == "redgifs":
-            sources = ["eporner", "redgifs"]   # au tour précédent c'était redgifs → eporner maintenant
+        if last == "reddit_gif":
+            sources = ["eporner", "reddit_gif"]   # au tour précédent c'était reddit_gif → eporner maintenant
         elif last == "eporner":
-            sources = ["redgifs", "eporner"]   # au tour précédent c'était eporner → redgifs maintenant
+            sources = ["reddit_gif", "eporner"]   # au tour précédent c'était eporner → reddit_gif maintenant
         else:
-            sources = ["redgifs", "eporner"] if random.random() < 0.5 else ["eporner", "redgifs"]
+            sources = ["reddit_gif", "eporner"] if random.random() < 0.5 else ["eporner", "reddit_gif"]
     else:
         sources = list(GIF_SOURCES)
     for src in sources:
         if src == "reddit":
-            if await _send_reddit_reward(bot, chat_id, p, theme=theme):
+            if await _send_reddit_reward(bot, chat_id, p, theme=theme, tier=tier):
                 return True
         elif src == "eporner":
             if await _send_eporner_reward(bot, chat_id, p, theme=theme):
                 if tier == "gif":
                     p["last_gif_source"] = "eporner"
                 return True
-        elif src == "redgifs":
-            if await _send_redgifs_reward(bot, chat_id, p, theme=theme):
+        elif src == "reddit_gif":
+            if await _send_reddit_reward(bot, chat_id, p, theme=theme, tier="gif", prefer_video=True):
                 if tier == "gif":
-                    p["last_gif_source"] = "redgifs"
+                    p["last_gif_source"] = "reddit_gif"
                 return True
     # Fallback pool (n'a pas de thème)
     if tier == "photo":
@@ -1941,7 +1800,7 @@ async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str 
 async def _show_reward_qcm(bot, chat_id: int, pending: list, p: dict):
     """QCM pour le PROCHAIN reward en queue. Un QCM par cadeau.
     Les thèmes proposés sont CEUX DE LA SOURCE qui servira ce reward (eporner JAV
-    vs redgifs/reddit), jamais mélangés. Les themes custom (bonus) priment."""
+    vs reddit/reddit_gif), jamais mélangés. Les themes custom (bonus) priment."""
     if not pending:
         return
     next_r = pending[0]
@@ -1950,7 +1809,7 @@ async def _show_reward_qcm(bot, chat_id: int, pending: list, p: dict):
     if not themes:
         return  # rien à proposer
 
-    SRC_LABEL = {"eporner": "🖼️ image + lien", "redgifs": "🎬 GIF/vidéo", "reddit": "📸 image"}
+    SRC_LABEL = {"eporner": "🖼️ image + lien", "reddit_gif": "🎬 GIF/vidéo", "reddit": "📸 image"}
     remaining = len(pending) - 1
     header = f"🎁 Récompense {SRC_LABEL.get(src, src)}\nRaison : {next_r.get('reason','-')}"
     if remaining:

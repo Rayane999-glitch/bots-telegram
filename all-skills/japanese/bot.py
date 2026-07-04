@@ -1283,13 +1283,60 @@ async def _reddit_fetch_top(subreddit: str, time_range: str = "week", limit: int
         print(f"Reddit fetch error: {e}")
         return []
 
+async def _reddit_search_top(subreddits: list, query: str, time_range: str = "year", limit: int = 25) -> list:
+    """Recherche par mot-clé restreinte au pool REWARD_SUBREDDITS (restrict_sr=on).
+    Permet aux thèmes façon rule34 (feet, jasmine, mulan…) de rester pertinents
+    même quand le mot-clé n'a aucun rapport avec le NOM des subs configurés
+    (ex: 'jasmine' trouvé dans r/disneyporn, pas dans un sub qui s'appellerait 'jasmine')."""
+    from urllib.parse import urlencode
+    cookie = os.getenv("REDDIT_COOKIE", "").strip()
+    pool = "+".join(subreddits)
+    params = {"q": query, "restrict_sr": "on", "sort": "top", "t": time_range, "limit": str(limit), "raw_json": "1"}
+    url = f"https://www.reddit.com/r/{pool}/search.json?" + urlencode(params)
+    headers = {"User-Agent": _REDDIT_UA}
+    if cookie:
+        headers["Cookie"] = cookie
+    try:
+        async with httpx.AsyncClient(timeout=15, headers=headers) as client:
+            r = await client.get(url)
+            if r.status_code != 200:
+                print(f"[reddit] search '{query}' dans {pool} HTTP {r.status_code}")
+                return []
+            return r.json().get("data", {}).get("children", [])
+    except Exception as e:
+        print(f"[reddit] search error ({query}): {e}")
+        return []
+
+_REDGIFS_ID_RE = re.compile(r"redgifs\.com/(?:watch|ifr)/([a-zA-Z0-9]+)", re.I)
+
+async def _reddit_resolve_external_video(url: str) -> str:
+    """Résout une URL redgifs postée sur reddit vers son mp4 direct (réutilise le token redgifs)."""
+    m = _REDGIFS_ID_RE.search(url)
+    if not m:
+        return None
+    token = await _redgifs_token()
+    if not token:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=15, headers={"Authorization": f"Bearer {token}", "User-Agent": _REDDIT_UA}) as client:
+            r = await client.get(f"https://api.redgifs.com/v2/gifs/{m.group(1)}")
+            if r.status_code != 200:
+                return None
+            urls = (r.json().get("gif") or {}).get("urls") or {}
+            return urls.get("sd") or urls.get("hd")
+    except Exception:
+        return None
+
+_VIDEO_EXTS = (".mp4", ".webm", ".mov")
+
 def _reddit_extract_post(post: dict):
-    """Return dict with id, urls, title, score, permalink. Skips non-image posts."""
+    """Return dict avec id, media (liste de {url,type}), title, score, permalink, over_18, subreddit.
+    Accepte image(s), galerie, vidéo Reddit native, et vidéo externe (redgifs) — pas de
+    restriction au format (règle Rayane 2026-07-05 : ne plus se limiter aux images)."""
     d = post.get("data", {}) or {}
-    urls = []
+    media = []
     direct = d.get("url") or ""
-    if d.get("post_hint") == "image" or direct.lower().split("?")[0].endswith(_IMG_EXTS):
-        urls.append(direct)
+    direct_low = direct.lower().split("?")[0]
     if d.get("is_gallery") and d.get("media_metadata"):
         for g in d.get("gallery_data", {}).get("items", []):
             mid  = g.get("media_id")
@@ -1298,34 +1345,53 @@ def _reddit_extract_post(post: dict):
                 continue
             u = (meta.get("s") or {}).get("u") or (meta.get("s") or {}).get("gif") or ""
             if u:
-                urls.append(_html.unescape(u))
+                media.append({"url": _html.unescape(u), "type": "photo"})
+    elif d.get("is_video") and (d.get("media") or {}).get("reddit_video", {}).get("fallback_url"):
+        media.append({"url": d["media"]["reddit_video"]["fallback_url"], "type": "video"})
+    elif d.get("post_hint") == "image" or direct_low.endswith(_IMG_EXTS):
+        media.append({"url": direct, "type": "photo"})
+    elif direct_low.endswith(".gifv"):
+        media.append({"url": direct[:-5] + ".mp4", "type": "video"})
+    elif direct_low.endswith(_VIDEO_EXTS):
+        media.append({"url": direct, "type": "video"})
+    elif "redgifs.com" in direct_low:
+        media.append({"url": direct, "type": "external_video"})
     return {
         "id": d.get("id"),
-        "urls": urls,
+        "media": media,
         "title": d.get("title", "") or "",
         "score": d.get("score", 0) or 0,
         "permalink": f"https://reddit.com{d.get('permalink','')}",
         "over_18": bool(d.get("over_18")),
+        "subreddit": d.get("subreddit", "") or "",
     }
 
 _TIME_RANGE_FR = {"day": "aujourd'hui", "week": "la semaine", "month": "ce mois", "year": "cette année", "all": "tout temps"}
+_TG_VIDEO_MAX  = 48_000_000  # même plafond que redgifs (marge sous les 50MB durs de Telegram)
 
 async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None) -> bool:
-    subs_raw = os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT") or ""
-    subs = [s.strip().lstrip("r/") for s in subs_raw.replace(",", " ").split() if s.strip()]
-    if not subs:
+    """theme = mot-clé façon rule34 (feet, jasmine, mulan…) : recherché dans le pool
+    REWARD_SUBREDDITS via _reddit_search_top. Sans theme (surprise) : top aléatoire
+    d'1 sub du pool. Essaie jusqu'à 5 candidats avant d'abandonner (comme redgifs/eporner)."""
+    pool_raw = os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT") or ""
+    pool = [s.strip().lstrip("r/") for s in pool_raw.replace(",", " ").split() if s.strip()]
+    if not pool:
         return False
-    allow_nsfw  = os.getenv("REWARD_NSFW", "0") == "1"
-    time_range  = os.getenv("REWARD_TIME_RANGE", "year")
-    sub = theme.strip().lstrip("r/") if theme else random.choice(subs)
-    posts = await _reddit_fetch_top(sub, time_range=time_range, limit=25)
+    allow_nsfw = os.getenv("REWARD_NSFW", "0") == "1"
+    time_range = os.getenv("REWARD_TIME_RANGE", "year")
+
+    if theme:
+        posts = await _reddit_search_top(pool, theme.strip(), time_range=time_range, limit=25)
+    else:
+        posts = await _reddit_fetch_top(random.choice(pool), time_range=time_range, limit=25)
     if not posts:
         return False
+
     seen = set(p.get("recent_reddit_post_ids", []))
     candidates = []
     for post in posts:
         info = _reddit_extract_post(post)
-        if not info["urls"]:
+        if not info["media"]:
             continue
         if info["over_18"] and not allow_nsfw:
             continue
@@ -1336,30 +1402,50 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None) -> 
         # Tous déjà vus → on accepte les vus, on relance
         for post in posts:
             info = _reddit_extract_post(post)
-            if info["urls"] and (allow_nsfw or not info["over_18"]):
+            if info["media"] and (allow_nsfw or not info["over_18"]):
                 candidates.append(info)
     if not candidates:
         return False
-    pick = random.choice(candidates)
-    title_short = pick["title"][:120] + ("…" if len(pick["title"]) > 120 else "")
-    caption = f"🎁 Top de r/{sub} ({_TIME_RANGE_FR.get(time_range, time_range)})\n{title_short}\n⬆️ {pick['score']} upvotes"
+    random.shuffle(candidates)
 
-    try:
-        urls = pick["urls"][:10]  # Telegram media_group cap
-        if len(urls) > 1:
-            media = [InputMediaPhoto(media=u) for u in urls]
-            media[0] = InputMediaPhoto(media=urls[0], caption=caption)
-            await bot.send_media_group(chat_id=chat_id, media=media)
-        else:
-            await bot.send_photo(chat_id=chat_id, photo=urls[0], caption=caption)
-    except Exception as e:
-        print(f"Reddit reward send error: {e}")
-        return False
+    for attempt, pick in enumerate(candidates[:5], 1):
+        title_short = pick["title"][:120] + ("…" if len(pick["title"]) > 120 else "")
+        caption = f"🎁 r/{pick['subreddit']} — {theme or 'random'}\n{title_short}\n⬆️ {pick['score']} upvotes"
+        media = pick["media"]
+        try:
+            if len(media) > 1 and all(m["type"] == "photo" for m in media):
+                items = [InputMediaPhoto(media=m["url"]) for m in media[:10]]
+                items[0] = InputMediaPhoto(media=media[0]["url"], caption=caption)
+                await bot.send_media_group(chat_id=chat_id, media=items)
+            else:
+                m = media[0]
+                if m["type"] == "photo":
+                    await bot.send_photo(chat_id=chat_id, photo=m["url"], caption=caption)
+                else:
+                    video_url = m["url"]
+                    if m["type"] == "external_video":
+                        video_url = await _reddit_resolve_external_video(video_url)
+                        if not video_url:
+                            raise ValueError("vidéo externe non résolue")
+                    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": _REDDIT_UA}) as client:
+                        r = await client.get(video_url)
+                        if r.status_code != 200:
+                            raise ValueError(f"HTTP {r.status_code}")
+                        data = r.content
+                        if len(data) > _TG_VIDEO_MAX:
+                            raise ValueError(f"trop gros ({len(data)//1024} KB)")
+                    buf = io.BytesIO(data)
+                    buf.name = f"reddit_{pick['id']}.mp4"
+                    await bot.send_animation(chat_id=chat_id, animation=buf, caption=caption)
+        except Exception as e:
+            print(f"[reddit] try {attempt}/5 post {pick['id']} send error: {e}")
+            continue
 
-    recent = p.setdefault("recent_reddit_post_ids", [])
-    recent.append(pick["id"])
-    p["recent_reddit_post_ids"] = recent[-100:]
-    return True
+        recent = p.setdefault("recent_reddit_post_ids", [])
+        recent.append(pick["id"])
+        p["recent_reddit_post_ids"] = recent[-100:]
+        return True
+    return False
 
 _redgifs_token_cache = {"token": None, "expires_at": 0.0}
 
@@ -1736,10 +1822,12 @@ HIRAGANA_BONUS = {
 
 
 # Chaque source a SON propre QCM (pas de mélange) :
-#   eporner → EPORNER_QUERIES   (JAV : schoolgirl, hypno…)
-#   redgifs → REDGIFS_TAGS      (gif : feet, asian, blowjob…)
-#   reddit  → REWARD_SUBREDDITS (images réelles, subreddits)
-_SOURCE_ENV = {"eporner": "EPORNER_QUERIES", "redgifs": "REDGIFS_TAGS", "reddit": "REWARD_SUBREDDITS"}
+#   eporner → EPORNER_QUERIES (JAV : schoolgirl, hypno…)
+#   redgifs → REDGIFS_TAGS    (gif : feet, asian, blowjob…)
+#   reddit  → RULE34_TAGS     (mêmes thèmes qu'avant : feet, rape, one_piece, mulan,
+#             jasmine — nom de var historique gardé tel quel, cherchés maintenant
+#             dans le pool REWARD_SUBREDDITS via _reddit_search_top, pas dans rule34.xxx)
+_SOURCE_ENV = {"eporner": "EPORNER_QUERIES", "redgifs": "REDGIFS_TAGS", "reddit": "RULE34_TAGS"}
 
 def _themes_for_source(src: str) -> list:
     """Thèmes du QCM pour UNE source donnée (jamais fusionnés entre sources)."""

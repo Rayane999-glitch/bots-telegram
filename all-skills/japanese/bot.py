@@ -1369,10 +1369,29 @@ def _reddit_extract_post(post: dict):
 _TIME_RANGE_FR = {"day": "aujourd'hui", "week": "la semaine", "month": "ce mois", "year": "cette année", "all": "tout temps"}
 _TG_VIDEO_MAX  = 48_000_000  # même plafond que redgifs (marge sous les 50MB durs de Telegram)
 
+def _reddit_theme_map() -> dict:
+    """Mapping explicite thème → subreddit dédié (REDDIT_THEME_MAP="feet:rule34feet,rape:RapeR34,…").
+    Évite la recherche floue par mot-clé (testée : 'one_piece' matchait un post Star
+    Wars sans rapport dans r/disneyporn — les mots-clés courts/génériques donnent
+    des faux positifs sur la recherche Reddit). Prioritaire sur _reddit_search_top."""
+    raw = os.getenv("REDDIT_THEME_MAP", "")
+    out = {}
+    for pair in raw.replace(";", ",").split(","):
+        pair = pair.strip()
+        if ":" not in pair:
+            continue
+        k, v = pair.split(":", 1)
+        if k.strip() and v.strip():
+            out[k.strip().lower()] = v.strip()
+    return out
+
 async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None) -> bool:
-    """theme = mot-clé façon rule34 (feet, jasmine, mulan…) : recherché dans le pool
-    REWARD_SUBREDDITS via _reddit_search_top. Sans theme (surprise) : top aléatoire
-    d'1 sub du pool. Essaie jusqu'à 5 candidats avant d'abandonner (comme redgifs/eporner)."""
+    """theme = mot-clé façon rule34 (feet, jasmine, mulan…). Si REDDIT_THEME_MAP
+    associe ce thème à un subreddit précis, fetch direct de ce sub (fiable, pas de
+    recherche floue). Sinon, recherche par mot-clé dans le pool REWARD_SUBREDDITS
+    via _reddit_search_top (best-effort pour un thème pas encore mappé). Sans theme
+    (surprise) : top aléatoire d'1 sub du pool. Essaie jusqu'à 5 candidats avant
+    d'abandonner (comme redgifs/eporner)."""
     pool_raw = os.getenv("REWARD_SUBREDDITS") or os.getenv("REWARD_SUBREDDIT") or ""
     pool = [s.strip().lstrip("r/") for s in pool_raw.replace(",", " ").split() if s.strip()]
     if not pool:
@@ -1381,7 +1400,11 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None) -> 
     time_range = os.getenv("REWARD_TIME_RANGE", "year")
 
     if theme:
-        posts = await _reddit_search_top(pool, theme.strip(), time_range=time_range, limit=25)
+        mapped_sub = _reddit_theme_map().get(theme.strip().lower())
+        if mapped_sub:
+            posts = await _reddit_fetch_top(mapped_sub, time_range=time_range, limit=25)
+        else:
+            posts = await _reddit_search_top(pool, theme.strip(), time_range=time_range, limit=25)
     else:
         posts = await _reddit_fetch_top(random.choice(pool), time_range=time_range, limit=25)
     if not posts:

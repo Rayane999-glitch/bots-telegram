@@ -1413,81 +1413,61 @@ def _reddit_search_themes(tier: str = "photo") -> set:
     raw = os.getenv(_REDDIT_SEARCH_THEMES_ENV.get(tier, "REDDIT_SEARCH_THEMES"), "")
     return {t.strip().lower() for t in raw.replace(";", ",").split(",") if t.strip()}
 
-async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None, tier: str = "photo", prefer_video: bool = False) -> bool:
-    """theme = mot-clé façon rule34 (feet, jasmine, mulan… pour tier=photo ; jav,
-    asian, blowjob, rought, saimin pour tier=gif). Si le mapping thème→sub du tier
-    associe ce thème à un subreddit précis :
-    - thème PAS listé dans _reddit_search_themes(tier) : top brut du sub — déjà
-      100% qualifié, chercher un mot-clé réduirait le pool pour rien (beaucoup de
-      titres de posts ne contiennent pas littéralement le nom du thème).
-    - thème LISTÉ (ex: mulan/jasmine/disney sur disneyporn, saimin sur JAV) :
-      recherche du mot-clé (ou son équivalent via _reddit_query_map) DANS ce sub,
-      pour cibler le bon personnage/sous-thème sans polluer un sub partagé, ou
-      sans dénaturer un sub par ailleurs dédié à un autre thème (jav reste en
-      top brut même si saimin partage aussi r/JAV).
-    Si le thème n'est mappé à rien : recherche par mot-clé dans tout le pool du
-    tier (best-effort, thème pas encore mappé). Sans theme (surprise) : top
-    aléatoire d'1 sub du pool. prefer_video=True (tier gif) : priorise les
-    candidats vidéo/gif sur les images, sans les exclure. Essaie jusqu'à 5
-    candidats avant d'abandonner (comme avant avec redgifs/eporner)."""
-    pool_raw = os.getenv(_REDDIT_POOL_ENV.get(tier, "REWARD_SUBREDDITS")) or ""
-    pool = [s.strip().lstrip("r/") for s in pool_raw.replace(",", " ").split() if s.strip()]
-    if not pool:
-        return False
-    allow_nsfw = os.getenv("REWARD_NSFW", "0") == "1"
-    time_range = os.getenv("REWARD_TIME_RANGE", "year")
+_REDDIT_QUERY_FALLBACKS_ENV = {"photo": "REDDIT_QUERY_FALLBACKS", "gif": "REDDIT_GIF_QUERY_FALLBACKS"}
 
-    if theme:
-        theme_key = theme.strip().lower()
-        theme_map = _reddit_theme_map(tier)
-        mapped_sub = theme_map.get(theme_key)
-        if mapped_sub:
-            if theme_key in _reddit_search_themes(tier):
-                query = _reddit_query_map().get(theme_key, theme.strip())
-                posts = await _reddit_search_top([mapped_sub], query, time_range=time_range, limit=25)
-            else:
-                posts = await _reddit_fetch_top(mapped_sub, time_range=time_range, limit=25)
-        else:
-            query = _reddit_query_map().get(theme_key, theme.strip())
-            posts = await _reddit_search_top(pool, query, time_range=time_range, limit=25)
-    else:
-        posts = await _reddit_fetch_top(random.choice(pool), time_range=time_range, limit=25)
-    if not posts:
-        return False
+def _reddit_query_fallbacks(tier: str = "photo") -> dict:
+    """Mapping thème → liste de mots-clés de secours, essayés DANS L'ORDRE si le
+    mot-clé principal est épuisé (ex REDDIT_GIF_QUERY_FALLBACKS=
+    'hypnotized:brainwashed|mind control|mesmerized|mind break|hypnosis|hypno').
+    Si TOUTES les variantes sont aussi épuisées : dernier recours = top brut
+    aléatoire du sub mappé (doublons permis), avec mention explicite dans la
+    légende. Cascade OPT-IN : seuls les thèmes listés ici en bénéficient (règle
+    Rayane 2026-07-05 — pas de comportement changé pour les autres thèmes)."""
+    raw = os.getenv(_REDDIT_QUERY_FALLBACKS_ENV.get(tier, "REDDIT_QUERY_FALLBACKS"), "")
+    out = {}
+    for pair in raw.replace(";", ",").split(","):
+        pair = pair.strip()
+        if ":" not in pair:
+            continue
+        k, v = pair.split(":", 1)
+        if k.strip() and v.strip():
+            out[k.strip().lower()] = [q.strip() for q in v.split("|") if q.strip()]
+    return out
 
-    image_only_subs = {s.strip().lower() for s in os.getenv("REDDIT_IMAGE_ONLY_SUBS", "").replace(";", ",").split(",") if s.strip()}
-
-    def _apply_image_only(info):
+def _reddit_build_candidates(posts: list, p: dict, allow_nsfw: bool, image_only_subs: set, ignore_seen: bool = False):
+    """Filtre une liste brute de posts Reddit en candidats envoyables (média
+    exploitable, nsfw filtré, pas déjà vu sauf ignore_seen=True pour le dernier
+    recours). Retourne (candidates, any_valid) — any_valid distingue "pool vide"
+    (du contenu existe mais déjà tout envoyé) de "rien trouvé" (thème/sub sec)."""
+    seen = set() if ignore_seen else set(p.get("recent_reddit_post_ids", []))
+    candidates, any_valid = [], False
+    for post in posts:
+        info = _reddit_extract_post(post)
         if info["subreddit"].lower() in image_only_subs:
             info["media"] = [m for m in info["media"] if m["type"] == "photo"]
-        return info
-
-    seen = set(p.get("recent_reddit_post_ids", []))
-    candidates = []
-    for post in posts:
-        info = _apply_image_only(_reddit_extract_post(post))
         if not info["media"]:
             continue
         if info["over_18"] and not allow_nsfw:
             continue
+        any_valid = True
         if info["id"] in seen:
             continue
         candidates.append(info)
-    if not candidates:
-        # Tous déjà vus → on accepte les vus, on relance
-        for post in posts:
-            info = _apply_image_only(_reddit_extract_post(post))
-            if info["media"] and (allow_nsfw or not info["over_18"]):
-                candidates.append(info)
-    if not candidates:
-        return False
+    return candidates, any_valid
+
+async def _reddit_send_candidates(bot, chat_id: int, p: dict, candidates: list, theme_label: str, prefer_video: bool, extra_prefix: str = None) -> bool:
+    """Envoie depuis une liste de candidats déjà filtrée (jusqu'à 5 essais avant
+    d'abandonner). extra_prefix : texte ajouté en tête de légende (mention
+    "pool vide, contenu de secours" quand la cascade de fallback est utilisée)."""
     random.shuffle(candidates)
     if prefer_video:
         candidates.sort(key=lambda info: 0 if info["media"][0]["type"] != "photo" else 1)
 
     for attempt, pick in enumerate(candidates[:5], 1):
         title_short = pick["title"][:120] + ("…" if len(pick["title"]) > 120 else "")
-        caption = f"🎁 r/{pick['subreddit']} — {theme or 'random'}\n{title_short}\n⬆️ {pick['score']} upvotes"
+        caption = f"🎁 r/{pick['subreddit']} — {theme_label}\n{title_short}\n⬆️ {pick['score']} upvotes"
+        if extra_prefix:
+            caption = f"{extra_prefix}\n\n{caption}"
         media = pick["media"]
         try:
             if len(media) > 1 and all(m["type"] == "photo" for m in media):
@@ -1523,6 +1503,77 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None, tie
         p["recent_reddit_post_ids"] = recent[-100:]
         return True
     return False
+
+async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None, tier: str = "photo", prefer_video: bool = False) -> bool:
+    """theme = mot-clé façon rule34 (feet, jasmine, mulan… pour tier=photo ; jav,
+    asian, blowjob, rought, hypnotized pour tier=gif). Si le mapping thème→sub du
+    tier associe ce thème à un subreddit précis :
+    - thème PAS listé dans _reddit_search_themes(tier) : top brut du sub — déjà
+      100% qualifié, chercher un mot-clé réduirait le pool pour rien.
+    - thème LISTÉ (ex: mulan/jasmine/disney sur disneyporn, hypnotized sur JAV) :
+      recherche du mot-clé (ou son équivalent via _reddit_query_map) DANS ce sub.
+      Si _reddit_query_fallbacks(tier) liste des synonymes pour ce thème (ex
+      hypnotized→brainwashed|mind control|…) et que le mot-clé principal est
+      épuisé, essaie ces synonymes dans l'ordre ; si TOUS épuisés aussi, dernier
+      recours = top brut aléatoire du sub mappé (doublons permis) avec mention
+      explicite "pool vide" dans la légende.
+    Si le thème n'est mappé à rien : recherche par mot-clé dans tout le pool du
+    tier (best-effort). Sans theme (surprise) : top aléatoire d'1 sub du pool.
+    prefer_video=True (tier gif) : priorise les candidats vidéo/gif sur les
+    images, sans les exclure."""
+    pool_raw = os.getenv(_REDDIT_POOL_ENV.get(tier, "REWARD_SUBREDDITS")) or ""
+    pool = [s.strip().lstrip("r/") for s in pool_raw.replace(",", " ").split() if s.strip()]
+    if not pool:
+        return False
+    allow_nsfw = os.getenv("REWARD_NSFW", "0") == "1"
+    time_range = os.getenv("REWARD_TIME_RANGE", "year")
+    image_only_subs = {s.strip().lower() for s in os.getenv("REDDIT_IMAGE_ONLY_SUBS", "").replace(";", ",").split(",") if s.strip()}
+    fallback_notice = None
+
+    async def _fetch(fetch_coro, ignore_seen=False):
+        posts = await fetch_coro()
+        if not posts:
+            return [], False
+        return _reddit_build_candidates(posts, p, allow_nsfw, image_only_subs, ignore_seen=ignore_seen)
+
+    if theme:
+        theme_key = theme.strip().lower()
+        theme_map = _reddit_theme_map(tier)
+        mapped_sub = theme_map.get(theme_key)
+        if mapped_sub:
+            if theme_key in _reddit_search_themes(tier):
+                primary_query = _reddit_query_map().get(theme_key, theme.strip())
+                fallback_queries = _reddit_query_fallbacks(tier).get(theme_key, [])
+                candidates, any_valid = [], False
+                for q in [primary_query] + fallback_queries:
+                    candidates, v = await _fetch(lambda q=q: _reddit_search_top([mapped_sub], q, time_range=time_range, limit=25))
+                    any_valid = any_valid or v
+                    if candidates:
+                        break
+                if not candidates and fallback_queries:
+                    # Toutes les variantes épuisées → dernier recours : top brut
+                    # du sub mappé, doublons permis, mention explicite (règle Rayane).
+                    candidates, v = await _fetch(lambda: _reddit_fetch_top(mapped_sub, time_range=time_range, limit=25), ignore_seen=True)
+                    any_valid = any_valid or v
+                    if candidates:
+                        fallback_notice = f"🈳 Pool vide pour « {theme.strip()} » (et ses variantes) — contenu aléatoire de r/{mapped_sub} :"
+            else:
+                candidates, any_valid = await _fetch(lambda: _reddit_fetch_top(mapped_sub, time_range=time_range, limit=25))
+        else:
+            query = _reddit_query_map().get(theme_key, theme.strip())
+            candidates, any_valid = await _fetch(lambda: _reddit_search_top(pool, query, time_range=time_range, limit=25))
+    else:
+        candidates, any_valid = await _fetch(lambda: _reddit_fetch_top(random.choice(pool), time_range=time_range, limit=25))
+
+    if not candidates:
+        if any_valid:
+            # Contenu valide existant mais déjà tout envoyé récemment → pool
+            # épuisé pour ce thème. On le dit clairement plutôt que de repiocher
+            # un doublon en silence (demande explicite Rayane 2026-07-05).
+            p["_reward_fail_reason"] = "pool_vide"
+        return False
+
+    return await _reddit_send_candidates(bot, chat_id, p, candidates, theme or "random", prefer_video, extra_prefix=fallback_notice)
 
 _redgifs_token_cache = {"token": None, "expires_at": 0.0}
 
@@ -1991,16 +2042,23 @@ async def on_reward_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         save_progress(p)
 
         if not ok:
+            fail_reason = p.pop("_reward_fail_reason", None)
+            save_progress(p)
             try:
-                await context.bot.send_message(
-                    chat_id=chat_id,
-                    text=(
+                if fail_reason == "pool_vide":
+                    text = (
+                        f"🈳 Pool vide pour « {chosen or 'random'} ».\n"
+                        f"Source : {r.get('force_source') or r['tier']} — "
+                        "tout le contenu récent a déjà été envoyé. Réessaie un autre thème."
+                    )
+                else:
+                    text = (
                         f"❌ Aucun résultat pour « {chosen or 'random'} » sur ce reward.\n"
                         f"Source : {r.get('force_source') or r['tier']} — "
-                        "tag peut-être trop rare ou pool épuisé. Réessaie un autre thème."
-                    ),
-                )
-                log_event("ERR", f"reward send failed: theme={chosen} tier={r['tier']} src={r.get('force_source')}")
+                        "tag peut-être trop rare. Réessaie un autre thème."
+                    )
+                await context.bot.send_message(chat_id=chat_id, text=text)
+                log_event("ERR", f"reward send failed: theme={chosen} tier={r['tier']} src={r.get('force_source')} reason={fail_reason or 'unknown'}")
             except Exception:
                 pass
 

@@ -1559,6 +1559,19 @@ async def _send_reddit_reward(bot, chat_id: int, p: dict, theme: str = None, tie
                         fallback_notice = f"🈳 Pool vide pour « {theme.strip()} » (et ses variantes) — contenu aléatoire de r/{mapped_sub} :"
             else:
                 candidates, any_valid = await _fetch(lambda: _reddit_fetch_top(mapped_sub, time_range=time_range, limit=25))
+                if not candidates:
+                    # Top brut épuisé → recherche de secours OPT-IN (ex slime→"tensei
+                    # shitara") sur r/rule34, en "tout temps" (t=all — la fenêtre
+                    # "année" par défaut ne remonte rien pour ces requêtes de niche,
+                    # testé 2026-07-12). Rien ne change pour les thèmes sans fallback
+                    # configuré (règle Rayane : explicite/opt-in par thème).
+                    fallback_queries = _reddit_query_fallbacks(tier).get(theme_key, [])
+                    for q in fallback_queries:
+                        candidates, v = await _fetch(lambda q=q: _reddit_search_top(["rule34"], q, time_range="all", limit=25))
+                        any_valid = any_valid or v
+                        if candidates:
+                            fallback_notice = f"🈳 Pool vide pour « {theme.strip()} » — recherche « {q} » sur r/rule34 :"
+                            break
         else:
             query = _reddit_query_map().get(theme_key, theme.strip())
             candidates, any_valid = await _fetch(lambda: _reddit_search_top(pool, query, time_range=time_range, limit=25))

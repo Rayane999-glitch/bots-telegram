@@ -1049,10 +1049,47 @@ def french_match(user: str, correct: str) -> bool:
                 return True
     return False
 
+def _ai_semantic_check(direction: str, romaji: str, french: str, user_answer: str) -> bool:
+    """Dernier recours quand le matching lexical (romaji_match/french_match) a déjà
+    échoué : demande à Groq si la réponse est CORRECTE SUR LE SENS malgré une
+    formulation/mot différent (synonyme, paraphrase, autre angle) — romaji_match
+    et french_match ne comparent que du texte (substring/ratio de caractères),
+    ils ne peuvent pas savoir que "assez" = "suffisant" ou "ne pas suffire" =
+    "ne pas être suffisant". Best-effort : toute erreur réseau/parsing → False
+    (on reste sur le verdict lexical, jamais de faux positif silencieux)."""
+    try:
+        if direction == "fr_to_jp":
+            prompt = (
+                f"Mot japonais attendu : '{romaji}' (romaji), qui signifie '{french}' en français.\n"
+                f"L'apprenant devait traduire '{french}' en japonais et a répondu : '{user_answer}'.\n"
+                "Est-ce que sa réponse est un mot/expression JAPONAIS correct et acceptable pour "
+                "ce sens — même si ce n'est pas exactement le mot attendu (synonyme, forme "
+                "alternative valide) ? Si ce n'est manifestement pas le bon sens ou pas du "
+                "japonais valide, réponds NON."
+            )
+        else:
+            prompt = (
+                f"Le mot japonais '{romaji}' signifie '{french}' en français.\n"
+                f"L'apprenant devait dire ce que ça signifie et a répondu : '{user_answer}'.\n"
+                "Est-ce que sa réponse traduit correctement ce sens — même reformulée "
+                "différemment (synonyme, paraphrase, autre angle) ?"
+            )
+        resp = ask_groq(
+            prompt,
+            "Tu es un correcteur de japonais strict mais qui reconnaît les synonymes et "
+            "paraphrases valides. Réponds UNIQUEMENT par OUI ou NON, rien d'autre.",
+            max_tokens=5,
+        )
+        return resp.strip().upper().startswith("OUI")
+    except Exception as e:
+        print(f"[ai semantic check] error: {e}")
+        return False
+
 def quiz_check(session: dict, answer: str, p: dict) -> tuple:
     q   = session["questions"][session["index"]]
     ans = answer.strip().lower()
     raw_answer = answer.strip()
+    via_ai = False
 
     # Question grammaire : on compare avec romaji_match (lenient) sur la réponse attendue
     if q.get("type") == "grammar":
@@ -1060,8 +1097,14 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple:
         # Pas de SRS update pour la grammaire (pas un mot du vocab)
     elif q["direction"] == "fr_to_jp":
         ok = romaji_match(ans, q["romaji"])
+        if not ok:
+            ok = _ai_semantic_check("fr_to_jp", q["romaji"], q["french"], raw_answer)
+            via_ai = ok
     else:
         ok = french_match(ans, q["french"])
+        if not ok:
+            ok = _ai_semantic_check("jp_to_fr", q["romaji"], q["french"], raw_answer)
+            via_ai = ok
 
     session["correct"] += ok
     if not ok:
@@ -1111,8 +1154,11 @@ def quiz_check(session: dict, answer: str, p: dict) -> tuple:
             badge = f"🔥 x{chain}"
         fb += f"  ·  {badge}"
 
+    if via_ai:
+        fb += "\n💡 Formulation différente mais correcte, acceptée."
     # Détection "presque" : ok mais pas exact après normalisation → mini-leçon
-    if ok:
+    # (pas de sens si validé par l'IA — c'est une autre formulation, pas un "presque")
+    elif ok:
         near_miss_note = _near_miss_note(q, raw_answer)
         if near_miss_note:
             fb += "\n" + near_miss_note

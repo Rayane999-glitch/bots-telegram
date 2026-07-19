@@ -46,7 +46,11 @@ DIR          = os.path.dirname(__file__)
 # Use Railway volume if mounted, otherwise script dir (local dev)
 DATA_DIR     = os.getenv("RAILWAY_VOLUME_MOUNT_PATH") or DIR
 os.makedirs(DATA_DIR, exist_ok=True)
-VOCAB_FILE   = os.path.join(DIR, "vocabulary.json")
+# Vocab vit sur le volume persistant (comme progress.json) : /correct et /nouveau
+# doivent survivre aux redéploiements. VOCAB_SEED_FILE (celui du repo/image) ne
+# sert qu'à amorcer un volume vierge (1er boot / nouvel environnement).
+VOCAB_FILE      = os.path.join(DATA_DIR, "vocabulary.json")
+VOCAB_SEED_FILE = os.path.join(DIR, "vocabulary.json")
 PROGRESS_FILE = os.path.join(DATA_DIR, "progress.json")
 TZ           = os.getenv("TZ", "Europe/Paris")
 
@@ -156,6 +160,11 @@ def _init_progress() -> dict:
     return p
 
 def load_vocab() -> list:
+    if not os.path.exists(VOCAB_FILE):
+        with open(VOCAB_SEED_FILE, "r", encoding="utf-8") as f:
+            seed = json.load(f)
+        with open(VOCAB_FILE, "w", encoding="utf-8") as f:
+            json.dump(seed, f, ensure_ascii=False, indent=2)
     with open(VOCAB_FILE, "r", encoding="utf-8") as f:
         return json.load(f)
 
@@ -1876,7 +1885,11 @@ async def _send_tiered_reward(bot, chat_id: int, p: dict, tier: str, theme: str 
         sources = list(GIF_SOURCES)
     for src in sources:
         if src == "reddit":
-            if await _send_reddit_reward(bot, chat_id, p, theme=theme, tier=tier):
+            # src "reddit" == pool photo (REWARD_SUBREDDITS/REDDIT_THEME_MAP) quel que
+            # soit le tier d'origine du trigger (ex: reward "gif" redirigé vers "Image"
+            # via le QCM libre choix de type) — sinon le thème proposé (pool photo) est
+            # cherché dans le mauvais pool/theme-map (gif) et échoue toujours.
+            if await _send_reddit_reward(bot, chat_id, p, theme=theme, tier="photo"):
                 return True
         elif src == "eporner":
             if await _send_eporner_reward(bot, chat_id, p, theme=theme):
@@ -2500,6 +2513,10 @@ async def cmd_nouveau(update: Update, context: ContextTypes.DEFAULT_TYPE):
     romaji = parts[0].strip().lower()
     french = parts[1].strip()
 
+    if not romaji or not french:
+        await safe_send(update.message, "Format : /nouveau romaji : traduction\nEx: /nouveau neko : chat")
+        return
+
     vocab = load_vocab()
     if not any(v["romaji"] == romaji for v in vocab):
         vocab.append({"romaji": romaji, "french": french, "type": "unknown", "source": "user"})
@@ -3013,7 +3030,9 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
         # ── Indice : ? ou "indice" pendant le quiz ──
         if text.strip() in ("?", "??", "indice", "/indice"):
             q = session["questions"][session["index"]]
-            if q["direction"] == "fr_to_jp":
+            if q.get("type") == "grammar":
+                hint_msg = f"💡 Astuce : {q.get('topic','')}"
+            elif q["direction"] == "fr_to_jp":
                 target = q["romaji"]
                 cut = max(2, len(target) // 2)
                 hint = target[:cut] + "…"
@@ -3129,9 +3148,10 @@ async def _dispatch_text(text: str, update: Update, context: ContextTypes.DEFAUL
                 await queue_rewards(context.bot, chat_id, triggers)
                 p = load_progress()
 
-            if session["questions"] and mode == "normal":
+            sample_q = next((qq for qq in session["questions"] if qq.get("type") != "grammar"), None)
+            if sample_q and mode == "normal":
                 vocab = load_vocab()
-                sample_romaji = session["questions"][0]["romaji"]
+                sample_romaji = sample_q["romaji"]
                 sample_word   = next((v for v in vocab if v["romaji"] == sample_romaji), None)
                 if sample_word:
                     await asyncio.sleep(1)

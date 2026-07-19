@@ -2369,13 +2369,24 @@ async def cmd_correct(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Mode suppression
     if args.lower().startswith("supprime "):
         target = args[len("supprime "):].strip().lower()
-        new_vocab = [v for v in vocab if v["romaji"].lower() != target]
-        if len(new_vocab) == len(vocab):
+        removed_entries = [v for v in vocab if v["romaji"].lower() == target]
+        if not removed_entries:
             await safe_send(update.message, f"❌ Aucun mot '{target}' trouvé dans le vocab.")
             return
+        new_vocab = [v for v in vocab if v["romaji"].lower() != target]
         with open(VOCAB_FILE, "w", encoding="utf-8") as f:
             json.dump(new_vocab, f, ensure_ascii=False, indent=2)
-        await safe_send(update.message, f"🗑 Supprimé : {target} ({len(vocab) - len(new_vocab)} entrée(s) retirée(s))")
+
+        # Nettoie aussi les stats SRS et la priority_queue — sinon orphelins
+        # qui gonflent 🟡/🔴 pour toujours (bug vécu avec "importation").
+        p = load_progress()
+        words_data = p.setdefault("words", {})
+        for entry in removed_entries:
+            words_data.pop(entry["romaji"], None)
+        p["priority_queue"] = [r for r in p.get("priority_queue", []) if r.strip().lower() != target]
+        save_progress(p)
+
+        await safe_send(update.message, f"🗑 Supprimé : {target} ({len(removed_entries)} entrée(s) retirée(s), stats & priority_queue nettoyés)")
         return
 
     # Mode remplacement de romaji + trad
@@ -2389,9 +2400,23 @@ async def cmd_correct(update: Update, context: ContextTypes.DEFAULT_TYPE):
         new_romaji, new_french = rest.split(":", 1)
         new_romaji = new_romaji.strip().lower()
         new_french = new_french.strip()
+        if not new_romaji:
+            await safe_send(update.message, "Format : /correct <ancien> > <nouveau> : <traduction>")
+            return
+
+        # Collision : le nouveau romaji existe déjà sur une AUTRE entrée →
+        # un renommage silencieux créerait un doublon exact (2 entrées vocab
+        # même romaji, stats SRS mélangées).
+        collision = any(v["romaji"].lower() == new_romaji for v in vocab if v["romaji"].lower() != old_romaji)
+        if collision:
+            await safe_send(update.message, f"❌ '{new_romaji}' existe déjà dans le vocab — choisis un autre romaji ou /correct supprime l'un des deux d'abord.")
+            return
+
         updated = 0
+        old_romajis_matched = []
         for v in vocab:
             if v["romaji"].lower() == old_romaji:
+                old_romajis_matched.append(v["romaji"])
                 v["romaji"] = new_romaji
                 v["french"] = new_french
                 updated += 1
@@ -2400,7 +2425,19 @@ async def cmd_correct(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         with open(VOCAB_FILE, "w", encoding="utf-8") as f:
             json.dump(vocab, f, ensure_ascii=False, indent=2)
-        await safe_send(update.message, f"✏️ Mis à jour : {old_romaji} → {new_romaji} = {new_french} ({updated} entrée(s))")
+
+        # Migre les stats SRS ancien romaji → nouveau (garde l'historique
+        # d'apprentissage au lieu de repartir de zéro + laisser un orphelin).
+        p = load_progress()
+        words_data = p.setdefault("words", {})
+        for old_r in old_romajis_matched:
+            stats = words_data.pop(old_r, None)
+            if stats is not None:
+                words_data[new_romaji] = stats
+        p["priority_queue"] = [new_romaji if r.strip().lower() == old_romaji else r for r in p.get("priority_queue", [])]
+        save_progress(p)
+
+        await safe_send(update.message, f"✏️ Mis à jour : {old_romaji} → {new_romaji} = {new_french} ({updated} entrée(s), stats migrées)")
         return
 
     # Mode simple : juste la traduction

@@ -2555,10 +2555,17 @@ async def cmd_nouveau(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     vocab = load_vocab()
-    if not any(v["romaji"] == romaji for v in vocab):
-        vocab.append({"romaji": romaji, "french": french, "type": "unknown", "source": "user"})
-        with open(VOCAB_FILE, "w", encoding="utf-8") as f:
-            json.dump(vocab, f, ensure_ascii=False, indent=2)
+    existing = next((v for v in vocab if v["romaji"] == romaji), None)
+    if existing:
+        await safe_send(update.message,
+            f"⚠️ '{romaji}' existe déjà : {existing['french']}\n"
+            f"Pour changer sa traduction : /correct {romaji} : {french}"
+        )
+        return
+
+    vocab.append({"romaji": romaji, "french": french, "type": "unknown", "source": "user"})
+    with open(VOCAB_FILE, "w", encoding="utf-8") as f:
+        json.dump(vocab, f, ensure_ascii=False, indent=2)
 
     p = load_progress()
     q = p.setdefault("priority_queue", [])

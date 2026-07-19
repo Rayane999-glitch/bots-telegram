@@ -1010,17 +1010,21 @@ def _fr_content(s: str) -> list:
     return [w for w in _fr_tokens(s) if w not in _FR_FILLER]
 
 def french_match(user: str, correct: str) -> bool:
-    """Lenient match for french answers — gère '/' alternatives, accents, typos,
-    parenthèses d'explication, et mots-outils ajoutés/omis."""
+    """Lenient match for french answers — gère '/' ET ',' comme séparateurs
+    d'alternatives (ex: "suffire, être assez" = 2 formulations, pas 1 réponse
+    exigeant les deux mots), accents, typos, parenthèses d'explication, et
+    mots-outils ajoutés/omis."""
     import re as _re
     if not user or not correct:
         return False
     u = _strip_accents(user.lower().strip())
     u_content = _fr_content(user)
-    for part in correct.lower().split("/"):
-        # version sans parenthèses d'explication : "apprendre (avec un prof)" → "apprendre"
-        p_bare = _re.sub(r"\([^)]*\)", "", part)
-        p_norm = _strip_accents(p_bare.strip())
+    # Parenthèses d'explication retirées UNE FOIS globalement, AVANT de scinder
+    # sur "," / "/" — sinon un exemple du style "oeuvre (série, film, peinture)"
+    # se ferait éclater en bouts de phrase incohérents sur la virgule interne.
+    correct_bare = _re.sub(r"\([^)]*\)", " ", correct.lower())
+    for part in _re.split(r"[/,]", correct_bare):
+        p_norm = _strip_accents(part.strip())
         if p_norm and len(u) >= 2:
             if u == p_norm:
                 return True
